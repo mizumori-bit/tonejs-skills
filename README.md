@@ -1,8 +1,15 @@
-# tonejs-skills　v0.8.0
+# tonejs-skills　v0.9.0
 
-Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、16小節の探索曲と戦闘曲に重ねて試せます。APIキーと録音素材は不要です。
+Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.9.0　Stereo Depth, Loudness & Role Separation
+
+既存の v0.1〜v0.8 互換を維持しつつ、別ジャンル（RPGフィールド・アクション等）の検証から得た「立体感・音圧・音色分離・リズム安定化」の共通プリミティブと実戦指針を追加しました。
+
+- **汎用ステレオ DSP＆楽器プリミティブ**（[stereo.mjs](skills/tonejs-game-audio/assets/stereo.mjs)）：プリディレイ＋2段 Allpass 拡散＋4×4 Hadamard 変調 FDN リバーブ、定電力パン・L→R空間掃引（`mixPanSweep`）、高域 Air シェルフ＆低域モノ化（`shapeStereoTone`）、適正音圧仕上げ（`finalizeStereoSe`）、役割分離した 6 種の動的フィルタ楽器（`synthVoiceStereo`：`heroic` / `brass` / `strings` / `woodwind` / `celesta` / ベルベット `pad`）、群遅延補正＆発振防止済み `pluckHarp`。
+- **リファレンス強化**：3層空間配置と適正ラウドネス（[mixing.md](skills/tonejs-game-audio/references/mixing.md)）、3フェーズ構成と物理音/音楽的SEの使い分け（[sfx.md](skills/tonejs-game-audio/references/sfx.md)）、パッドと対旋律の音色分離・アタック目安・Karplus-Strong の発振回避（[performance.md](skills/tonejs-game-audio/references/performance.md)）、テンポつっかえ防止とスラッシュコードのベース規則（[composition.md](skills/tonejs-game-audio/references/composition.md) / [music.md](skills/tonejs-game-audio/references/music.md)）、パート別 ON/OFF＋ソロ切替での切り分け手順（[production.md](skills/tonejs-game-audio/references/production.md)）。
 
 ## v0.8.0　Material Lab
 

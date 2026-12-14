@@ -1,4 +1,5 @@
 import {materials,motions,materialPlan,materialSound} from './skills/tonejs-game-audio/assets/materials.mjs'
+import {stereoRooms,voiceModes,createStereo,mixMonoPan,mixPanSweep,applyLoopReverb,applyOneShotReverb,applyPingPongDelay,shapeStereoTone,finalizeStereoSe,meterStereo,stereoToAudioBuffer,synthVoiceStereo,pluckHarp} from './skills/tonejs-game-audio/assets/stereo.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -262,4 +263,52 @@ for(const bad of [{motion:'roll'},{material:'toString'},{force:Infinity},{dampin
  let failed=false
  try{materialSound(bad)}catch{failed=true}
  assert(failed,'invalid material input')
+}
+
+// v0.9.0 stereo DSP, FDN reverb, role-separated voices and oscillation-safe harp
+for(const mode of voiceModes){
+ const a=synthVoiceStereo({hz:440,length:.25,release:.12,velocity:.8,mode,seed:19})
+ const b=synthVoiceStereo({hz:440,length:.25,release:.12,velocity:.8,mode,seed:19})
+ const m=meterStereo(a)
+ assert(m.peak>.01 && m.peak<=1.5 && a[0].at(-1)===0 && a[1].at(-1)===0,'stereo voice '+mode)
+ assert(a[0].every((v,i)=>v===b[0][i]) && a[1].every((v,i)=>v===b[1][i]),'stereo voice seed '+mode)
+}
+for(const hz of [196,523.25,1046.5,1568,2637]){
+ const h=pluckHarp(hz,.35,.85,31), mh=measure(h)
+ assert(mh.first>=0 && mh.peak<1 && h.at(-1)===0,'oscillation-safe harp '+hz)
+}
+const sweepTest=createStereo(8820)
+mixPanSweep(sweepTest,pluckHarp(523.25,.18,.8,7),0,.8,-.7,.7)
+assert(meterStereo(sweepTest).correlation<.95,'pan sweep stereo spread')
+const ping=applyPingPongDelay(sweepTest,.06,.25,.3,3600,false)
+assert(meterStereo(ping).rms>.01 && ping[0].some((v,i)=>i>3000 && Math.abs(v-sweepTest[0][i])>1e-4),'ping-pong delay tap')
+for(const room of Object.keys(stereoRooms)){
+ const wet=applyOneShotReverb(sweepTest,room,.45,.25)
+ const m=meterStereo(wet)
+ assert(wet[0].length>sweepTest[0].length && m.correlation<.95 && m.monoRatio>.65,'fdn room '+room)
+ const loop=applyLoopReverb(sweepTest,room,.4)
+ assert(loop[0].length===sweepTest[0].length && meterStereo(loop).correlation<.98,'loop fdn '+room)
+}
+const dryPass=applyLoopReverb(sweepTest,'dry',.5)
+assert(dryPass[0].every((v,i)=>v===sweepTest[0][i]),'dry reverb bypass')
+const shaped=shapeStereoTone(sweepTest,{hpHz:30,lowDb:2,airDb:2.5,monoBelowHz:140,width:1.15})
+const fin=finalizeStereoSe(shaped,{targetPeak:.62,maxRms:.14,softDrive:1.15})
+const fm=meterStereo(fin)
+assert(fm.peak<=.62001 && fm.rms<=.14001 && fm.seam===0,'finalize stereo se bounds')
+const abuf=stereoToAudioBuffer(stereoCtx,fin)
+assert(abuf.numberOfChannels===2 && abuf.length===fin[0].length,'stereo buffer conversion')
+const monoPanBuf=createStereo(4410)
+mixMonoPan(monoPanBuf,pluckHarp(440,.08,.8,3),0,1,0,true)
+assert(Math.abs(monoPanBuf[0][100]-monoPanBuf[1][100])<1e-6,'center pan equal L/R')
+for(const fn of [
+ ()=>createStereo(0),
+ ()=>applyLoopReverb(sweepTest,'unknown'),
+ ()=>synthVoiceStereo({hz:440,length:.2,mode:'unknown'}),
+ ()=>synthVoiceStereo({hz:NaN,length:.2,mode:'pad'}),
+ ()=>pluckHarp(20,.3),
+ ()=>pluckHarp(440,.3,0)
+]){
+ let failed=false
+ try{fn()}catch(e){failed=e instanceof RangeError}
+ assert(failed,'reject invalid stereo input')
 }
