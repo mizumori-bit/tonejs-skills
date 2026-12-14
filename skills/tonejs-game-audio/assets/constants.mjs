@@ -183,6 +183,22 @@ export const acousticConstants = Object.freeze([
   entry('granular.rock_contact_q', 'contact', Object.freeze([0.9, 2.2]), 'Q', [0.5, 4.0], 'EMPIRICAL',
     'Low-Q heavily damped stone-on-stone contact filter Q preventing pitched hollow popping in rubble/rockfall', 'high'),
 
+  // --- Large-Scale Phenomena & Blast / Thunder Acoustics (v0.14.0) ---
+  entry('scale.thunder_peak_band_hz', 'scale', Object.freeze([20, 125]), 'Hz', [10, 250], 'MEASURED',
+    'Few (1969) / Ribner & Roy (1982) audible thunder peak spectral energy band', 'high'),
+  entry('scale.thunder_nwave_ms', 'scale', 14.0, 'ms', [4, 45], 'MEASURED',
+    'Typical elemental thunder N-wave duration across 0.2-2 km lightning channel propagation', 'medium'),
+  entry('scale.blast_friedlander_decay', 'scale', 1.8, 'b', [0.5, 4.0], 'THEORETICAL',
+    'Friedlander blast waveform decay parameter b governing positive overpressure to negative suction phase', 'high'),
+  entry('scale.blast_positive_ms', 'scale', 18.0, 'ms', [2, 80], 'EMPIRICAL',
+    'Game-scale large explosion Friedlander positive phase duration t+ (scales roughly with yield^(1/3))', 'medium'),
+  entry('scale.seismic_band_hz', 'scale', Object.freeze([20, 95]), 'Hz', [10, 160], 'MEASURED',
+    'Audible tectonic / ground-borne rumble and massive structural foundation band', 'high'),
+  entry('scale.body_thud_band_hz', 'scale', Object.freeze([95, 240]), 'Hz', [60, 350], 'EMPIRICAL',
+    'Farnell Designing Sound: low-mid chest-impact body band for giant footsteps and massive drops', 'high'),
+  entry('scale.contrast_detail_hz', 'scale', Object.freeze([2000, 9500]), 'Hz', [1200, 14000], 'EMPIRICAL',
+    'Farnell Designing Sound: high-frequency debris/rattle/rebar contrast band establishing perceived mass', 'high'),
+
   // --- Psychoacoustics & Game Mixing Targets ---
   entry('psycho.harshness_band_hz', 'psychoacoustic', Object.freeze([2500, 4500]), 'Hz', [2000, 5500], 'EMPIRICAL',
     'Ear-canal resonance sensitivity region where narrow peaks fatigue listeners rapidly', 'high'),

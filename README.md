@@ -1,8 +1,18 @@
-# tonejs-skills　v0.13.2
+# tonejs-skills　v0.14.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.14.0　因果イベントタイムラインと大規模現象・巨大機械の合成
+
+複雑な物理現象を「時間差・複数構造の振動・長い減衰・小さな二次音との対比」で再現するため、因果タイムライン基盤と10種の大型音響モデルを追加しました。
+
+- **因果イベントタイムライン**（[timeline.mjs](skills/tonejs-game-audio/assets/timeline.mjs)）：負時刻の予兆（例：`at: -0.26` モーター減速 → `at: -0.09` サーボ制動 → `at: 0.00` 接地衝撃）の自動オフセット正規化（`anchorOffsetSec` 返却）と、`from` / `transfer` / `propagate` による上流イベントから下流イベントへの強度・状態伝播に対応。`inspect: true` で各イベントの発火時刻・伝播強度・ピークをトレースできます。
+- **大規模現象・巨大機械合成**（[scale.mjs](skills/tonejs-game-audio/assets/scale.mjs)）：全10種（`mech_landing` / `mech_footstep` / `heavy_drop` / `building_collapse` / `rockslide` / `thunder` / `earth_rumble` / `large_explosion` / `giant_flyby` / `large_engine_cycle`）。
+  - **雷鳴**：Few (1969) / Ribner & Roy (1982) の屈曲稲妻経路（20〜27 セグメント）による N 波畳み込み＋ISO 9613-1 距離空気吸収。
+  - **大規模爆発**：Friedlander 衝撃波（正圧→負圧吸引）＋火球燃焼＋地形スラップバック反射＋飛散瓦礫の対比。
+  - **巨大機械着地・建造物崩壊**：`timeline.mjs` 上で予兆・地鳴り・フレーム共振・油圧サスペンション・外装パネルビビり・砂利散乱を因果連携。
 
 ## v0.13.2　全流体・摩擦・崩落岩の文献照合刷新＆公開音響資料の調査手順をスキル標準化
 

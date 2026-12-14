@@ -8,6 +8,8 @@ import {deriveModes,createModalBody,coupledCollision,modalLayer} from './skills/
 import {mechanicalTypes,createMechanicalEngine,synthesizeMechanical,mechanicalLayer} from './skills/tonejs-game-audio/assets/mechanical.mjs'
 import {frictionMotions,pairProperties,synthesizeFriction,frictionLayer} from './skills/tonejs-game-audio/assets/friction.mjs'
 import {fluidTypes,synthesizeFluid,fluidLayer} from './skills/tonejs-game-audio/assets/fluid.mjs'
+import {validateTimeline,resolveTimeline,renderTimeline,timelineLayer} from './skills/tonejs-game-audio/assets/timeline.mjs'
+import {scaleTypes,mechLandingTimeline,synthesizeLargeScale,scaleLayer} from './skills/tonejs-game-audio/assets/scale.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -598,4 +600,57 @@ for(const [obj,surf,mot] of [['wood','wood','creak'],['rubber','asphalt','skid']
  const st=synthesizeFriction({object:obj,surface:surf,motion:mot,speed:.7,pressure:.78,durationSec:.65,seed:29})
  const m=meterStereo(st)
  assert(m.rms>.005 && m.peak<=.68 && m.seam===0,'v0.13.2 tuned friction '+mot)
+}
+
+// v0.14.0 causal event timeline & large-scale sound synthesis
+const testTl={
+ events:[
+  {at:-.24,id:'pre',source:'tone',intensity:.6},
+  {at:0,id:'hit',source:'tone',intensity:1.0},
+  {at:.08,from:'hit',transfer:.5,source:'tone',propagate:({state})=>({freq:state.hitFreq*2})}
+ ]
+}
+const resolvedTl=resolveTimeline(testTl)
+assert(Math.abs(resolvedTl.anchorOffsetSec-.24)<1e-6 && resolvedTl.events[0].shiftedAt===0,'timeline shifts negative anticipation')
+const tlReg={
+ tone:({intensity,params})=>{
+  const len=Math.round(.06*44100), buf=new Float32Array(len), hz=params.freq??220
+  for(let i=0;i<len;i++) buf[i]=Math.sin(2*Math.PI*hz*i/44100)*Math.exp(-i/(.02*44100))*intensity*.5
+  return {audio:buf,state:{hitFreq:hz}}
+ }
+}
+const tlOut=renderTimeline(testTl,tlReg,{intensity:.8,inspect:true})
+assert(tlOut.trace.length===3 && Math.abs(tlOut.trace[2].intensity-.4)<1e-3,'causal intensity propagation')
+assert(meterStereo(tlOut.stereo).seam===0 && tlOut.anchorOffsetSec===.24,'timeline stereo & anchor')
+for(const bad of [
+ ()=>validateTimeline({events:[]}),
+ ()=>validateTimeline({events:[{at:0,from:'ghost',source:'tone'}]}),
+ ()=>resolveTimeline({events:[{at:0,from:'late',source:'tone'},{at:.2,id:'late',source:'tone'}]})
+]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid timeline')
+}
+
+// All 10 large-scale phenomena render cleanly with causal trace & realistic bounds
+for(const type of scaleTypes){
+ const res=synthesizeLargeScale({type,intensity:.85,scale:1.0,distanceM:220,durationSec:type==='mech_landing'||type==='mech_footstep'||type==='heavy_drop'?null:1.1,seed:101,inspect:type==='mech_landing'})
+ const m=meterStereo(res.stereo)
+ assert(m.rms>.008 && m.peak<=.8801 && m.seam===0,'large-scale render '+type)
+ if(type==='mech_landing'){
+  assert(res.anchorOffsetSec===.26 && res.trace.length===mechLandingTimeline.events.length,'mech_landing causal timeline trace')
+ }
+}
+const thNear=synthesizeLargeScale({type:'thunder',distanceM:120,durationSec:1.1,seed:77})
+const thFar=synthesizeLargeScale({type:'thunder',distanceM:1800,durationSec:1.1,seed:77})
+assert(thNear.stereo[0].some((v,i)=>Math.abs(v-thFar.stereo[0][i])>1e-3),'thunder distance changes N-wave & air absorption')
+const scaleDetA=synthesizeLargeScale({type:'large_explosion',durationSec:.9,seed:55})
+const scaleDetB=synthesizeLargeScale({type:'large_explosion',durationSec:.9,seed:55})
+assert(scaleDetA.stereo[0].every((v,i)=>v===scaleDetB.stereo[0][i]),'large-scale determinism')
+const scalePipe=createPipeline({structure:scaleLayer,mixing:({stereo,params})=>finalizeStereoSe(stereo,params)})
+const scalePipeOut=scalePipe.render({id:'mech-step-pipe',durationSec:1.1,seed:19,layers:{
+ structure:{type:'mech_footstep',intensity:.85,scale:1.0,gain:.9},
+ mixing:{targetPeak:.74,maxRms:.18}
+}})
+assert(scalePipeOut.metrics.peak<=.74001 && scalePipeOut.metrics.seam===0,'scaleLayer pipeline integration')
+for(const bad of [()=>synthesizeLargeScale({type:'supernova'}),()=>synthesizeLargeScale({scale:0}),()=>synthesizeLargeScale({distanceM:5})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid scale input')
 }

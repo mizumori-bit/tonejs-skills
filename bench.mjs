@@ -15,6 +15,7 @@ import { residualLayer } from './skills/tonejs-game-audio/assets/residual.mjs'
 import { synthesizeMechanical } from './skills/tonejs-game-audio/assets/mechanical.mjs'
 import { synthesizeFriction } from './skills/tonejs-game-audio/assets/friction.mjs'
 import { synthesizeFluid } from './skills/tonejs-game-audio/assets/fluid.mjs'
+import { synthesizeLargeScale } from './skills/tonejs-game-audio/assets/scale.mjs'
 
 const assetsDir = new URL('./skills/tonejs-game-audio/assets/', import.meta.url)
 const files = readdirSync(assetsDir).filter(f => f.endsWith('.mjs')).sort()
@@ -53,7 +54,8 @@ const presets = [
     curve: (_t, u) => ({ rpm: 400 + 2600 * Math.sin(Math.PI * u), acceleration: Math.cos(Math.PI * u) })
   })},
   { name: 'v013:rubber_skid', recipe: { object: 'rubber', surface: 'asphalt', motion: 'skid', speed: .85, pressure: .8, durationSec: 1.1 }, run: () => synthesizeFriction({ object: 'rubber', surface: 'asphalt', motion: 'skid', speed: .85, pressure: .8, durationSec: 1.1, seed: 17 }) },
-  { name: 'v013:water_stream', recipe: { type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5 }, run: () => synthesizeFluid({ type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5, seed: 23 }) }
+  { name: 'v013:water_stream', recipe: { type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5 }, run: () => synthesizeFluid({ type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5, seed: 23 }) },
+  { name: 'v014:mech_landing', recipe: { type: 'mech_landing', intensity: .9, scale: 1.0, room: 'open' }, run: () => synthesizeLargeScale({ type: 'mech_landing', intensity: .9, scale: 1.0, room: 'open', seed: 101 }).stereo }
 ]
 
 const benchRows = []
