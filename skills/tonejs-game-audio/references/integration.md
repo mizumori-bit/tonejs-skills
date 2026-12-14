@@ -1,0 +1,37 @@
+# 実装と検査
+
+Tone.js 15.1.22 を使った例。assets の3ファイルを同じ階層へコピーする。既存アプリでは Tone の二重読み込みを避け、既存のオーディオコンテキストと音量バスを使う。
+
+```js
+import * as Tone from 'tone'
+import {prepare,createGame} from './game.mjs'
+import {check,wav} from './check.mjs'
+
+// ユーザー操作のハンドラ内で一度だけ実行。準備中はボタンを無効化する。
+await Tone.start()
+const bank = await prepare(Tone,112)
+console.table(check(bank))
+const game = createGame(Tone.getContext().rawContext,bank)
+game.start()            // BGM。SE 単独なら省略できる
+game.se('accept')
+game.battle(true)       // 次の小節でリズムを追加
+// 戦闘終了時 game.battle(false)
+// シーン終了時 game.dispose()。次のシーンでは bank を再利用して createGame を呼ぶ
+const bytes = wav(bank.sounds.accept[0].getChannelData(0))
+```
+
+単発音だけなら score.mjs の effect(Tone,'accept') を await し、戻り値の get() から AudioBuffer を得る。これはバス用のピーク調整前。書き出し前に measure で確認する。全体の prepare は 70–170 BPM に対応。Tone.Offline の呼び出しは直列にし、コールバック内で非同期の読み込みをしない。既存ゲームが既に音を鳴らす場合は別ページで事前に WAV を出力する選択肢もある。
+
+## 再生と負荷
+
+- 合成は Tone.Oscillator / Filter / Gain とシード付きノイズで行う。再生は Tone のコンテキスト上の AudioBufferSourceNode を発音ごとに作る。3本のループを同じ時刻で開始し、ゲーム側からは状態変更時だけ呼ぶ。
+- 同じ小節への変更は最後の指定を優先する。次の境界まで15 ms未満ならその次へ送る。最初から戦闘のときは開始直後に battle(true) を呼ぶ。
+- SE は最大6声。発音が拒否されたら se は false。優先順位制御と3D定位は未実装。Three.js に組み込む場合は UI を固定し、世界音のみ距離や左右位置を反映する。カメラ・リスナーの重複生成を避ける。
+- 音量上限の目安は 0.78 × (6 × 0.53 × 0.23 + 3 × 0.48 × 0.24) ≈ 0.84。単一インスタンス、等倍再生の線形和で、他音源やリサンプリングのピークは含まない。共有マスターの余裕も測る。
+
+## 合格条件
+
+1. check(bank) で非数、無音、形式、ピーク、ステム長、端点差を検査する。seam は最初と最後の差だけ。クリックや不自然な休止は境界の前後を聴いて確認する。
+2. 探索 → 戦闘 → 探索と同じ小節内の切替連打を試し、音の重複・拍ずれを確認。2周以上の再生、停止、再開、バックグラウンド復帰も試す。
+3. 最密場面で最大同時発音を鳴らす。マスターのサンプルピークを 0.9 未満にすることを初期目標とし、通知の聞き取りやすさは別に判断する。RMS を LUFS と呼ばない。
+4. wav は 44.1 kHz モノラル PCM16 が既定。別のサンプルレートでは第2引数を合わせる。出力尺とサンプル数を再確認する。

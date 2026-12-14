@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tone.js Game Audio"
+  short_description: "ゲームの効果音と場面に合わせて変化するループBGMを制作・検証"
+  default_prompt: "$tonejs-game-audio を使い、ゲームの操作に合うSEと探索・戦闘で変化するBGMを作成してください。"

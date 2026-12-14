@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glass Harbor / Tone.js</title>
+<style>
+body{background:#0a151f;color:#e6f2f4;font:16px/1.6 system-ui;margin:7vh auto;max-width:800px;padding:0 5vw}
+h1{font-size:clamp(36px,7vw,66px);letter-spacing:-.055em;line-height:1.05;margin:14px 0}
+small,output{color:#7ae5cd}small{letter-spacing:.18em}section{border-top:1px solid #315161;margin-top:26px;padding-top:16px}
+button,select{background:#193241;color:inherit;border:1px solid #385262;padding:12px 17px;border-radius:8px;font:inherit;cursor:pointer;margin:3px}
+button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.5}#go{background:#7ae5cd;color:#102430;font-weight:bold}
+#pads{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}h2{font-size:18px}pre{overflow:auto}p{color:#a1bac9}
+</style>
+<small>GAME AUDIO &nbsp; / &nbsp; 01</small>
+<h1>Glass Harbor</h1>
+<p>D minor　·　112 BPM　·　8 bars　·　44.1 kHz</p>
+<button id="go">音源を準備</button> <output id="status" aria-live="polite">音量を下げてから開始してください</output>
+<main hidden>
+<section><h2>01　シーン</h2>
+<button id="calm">探索</button><button id="battle">戦闘</button><button id="stop">全停止</button>
+<p>戦闘では次の小節から1拍かけてリズムが加わります。</p></section>
+<section><h2>02　効果音</h2><div id="pads"></div></section>
+<section><h2>03　WAV 書き出し</h2><select aria-label="音源"></select><button id="save">保存</button>
+<details><summary>測定値とループ検査</summary><pre></pre></details></section></main>
+<script src="/Tone.js"></script>
+<script type="module">
+import {prepare,createGame} from './game.mjs'
+import {check,wav,measure} from './check.mjs'
+const $=s=>document.querySelector(s), status=$('output'), files=new Map()
+let bank,game,ctx
+function add(name,x){files.set(name,x);$('select').add(new Option(name,name))}
+$('#go').onclick=async()=>{
+  $('#go').disabled=true
+  try{
+    await Tone.start()
+    ctx=Tone.getContext().rawContext
+    status.value='合成中…'
+    bank=await prepare(Tone)
+    const stats=check(bank)
+    const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得'}
+    for(const [id,list] of Object.entries(bank.sounds)){
+      const b=document.createElement('button')
+      b.textContent=names[id]
+      b.onclick=()=>{game??=createGame(ctx,bank);game.se(id)}
+      $('#pads').append(b)
+      list.forEach((buf,i)=>add(id+'-'+(i+1),buf.getChannelData(0)))
+    }
+    for(const [k,b] of Object.entries(bank.music)) add(k,b.getChannelData(0))
+    for(const mode of ['explore','battle']){
+      const mix=files.get('bed').map((v,i)=>.48*.78*(v+files.get('signal')[i]+(mode==='battle'?files.get('drive')[i]:0)))
+      stats[mode]=measure(mix)
+      add(mode,mix)
+    }
+    $('pre').textContent=JSON.stringify(stats,null,2)
+    $('#go').hidden=true
+    $('main').hidden=false
+    status.value='準備完了'
+  }catch(e){status.value='準備失敗　'+e.message;console.error(e)}
+}
+for(const key of ['calm','battle']) $('#'+key).onclick=()=>{
+  game??=createGame(ctx,bank)
+  game.start()
+  game.battle(key==='battle')
+  status.value=key==='battle'?'戦闘を指定':'探索を指定'
+}
+$('#stop').onclick=()=>{game?.dispose();game=null;status.value='停止'}
+$('#save').onclick=()=>{
+  const key=$('select').value, a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([wav(files.get(key))],{type:'audio/wav'}))
+  a.download=key+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+</script></html>
