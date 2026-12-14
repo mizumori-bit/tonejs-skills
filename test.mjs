@@ -1,3 +1,5 @@
+import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
+import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
 import {masterBank,printMix,meter,matchStereo,replaceSteps,listenStereo} from './skills/tonejs-game-audio/assets/mixing.mjs'
 import {validateScore,tide,lineEvents} from './skills/tonejs-game-audio/assets/composition.mjs'
 import {repeatReference,mix} from './skills/tonejs-game-audio/assets/compare.mjs'
@@ -213,3 +215,26 @@ assert(targets.at(-2)[0]===.66 && targets.at(-1)[1]===stereoCtx.currentTime+.14,
 live.ducking(false)
 assert(targets.at(-1)[0]===1,'restore')
 live.dispose()
+
+for(const kind of Object.keys(gestures)){
+ const y=metal({kind}),again=metal({kind}),other=metal({kind,seed:9})
+ assert(measure(y).peak<=.22001 && y.at(-1)===0,'metal peak and tail')
+ assert(y.every((v,i)=>v===again[i]) && y.some((v,i)=>v!==other[i]),'seeded contacts')
+ assert(metal(suggest(inspectAudio(y).events[0])).length>0,'optional recipe')
+}
+const ticks=new Float32Array(9000)
+ticks[441]=ticks[706]=ticks[7056]=1
+const groups=inspectAudio(ticks).events
+assert(groups.length===2 && groups[0].hitsMs.length===2,'separate clicks and islands')
+assert(Math.abs(groups[0].hitsMs[1]-groups[0].hitsMs[0]-6)<.8,'timing')
+assert(inspectAudio(new Float32Array(99)).events.length===0,'silence')
+const wave=Float32Array.from({length:13230},(_,i)=>.1*Math.sin(2*Math.PI*440*i/44100))
+assert(Math.abs(inspectAudio(wave).events[0].modes[0].hz-440)<2,'resonance')
+const legacyReport=inspectLegacy({version:1,length:256,hop:256,rate:44100,
+ frames:[{rms:.2,tones:[[440,.1]]},{rms:0,tones:[]}]})
+assert(legacyReport.hop===256 && legacyReport.events[0].modes[0].hz===440,'legacy grid')
+for(const fn of [()=>metal({gap:-1}),()=>metal({pitch:NaN}),()=>inspectLegacy({}),()=>inspectAudio(Float32Array.of(NaN))]){
+ let caught=false
+ try{fn()}catch{caught=true}
+ assert(caught,'reject invalid settings')
+}

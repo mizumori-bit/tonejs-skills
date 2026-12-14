@@ -1,8 +1,20 @@
-# tonejs-skills　v0.6.0
+# tonejs-skills　v0.7.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。主題・変奏・展開・回帰の流れを持つ16小節のループ曲を、旧版と同じ楽器で試聴できます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.7.0　Small Metals
+
+**参照音は任意です。** 「鍵の束が軽く鳴る」「ケースの金具が短く閉まる」といった説明だけで制作を始められます。既存の曲とゲーム再生の既定値は維持しました。
+
+[短い2音の新旧比較 WAV](examples/Break-AB-v07.wav)　0秒から旧版、1.2秒から新版、2.5秒から新版と従来の衝撃音。短音2つを含む1秒の区間でRMSを合わせています。比較対象は前回の合成版です。プロジェクト直下で `node build-break.mjs` を実行すると再生成できます。
+
+1. 初回は `npm install`。更新時はサーバーを止めて `npm start` を実行し、[Small Metals](http://127.0.0.1:4173/detail) を開きます。
+2. 金具・鍵の束・ケースを単音と4連打で聴き、接触間隔、響きの長さ、音高、擦れを調整します。WAVと設定JSONを保存できます。
+3. 比較素材がある場合だけ、下の解析欄を開きます。音声や対応MP4から区間を選び、原音と試作を比較できます。旧 Reference.json は元の時間刻みで解析し、初期値の推定に使えます。旧JSONには原音がないため比較再生は音声入力時のみです。
+
+[言葉から音を作る](skills/tonejs-game-audio/references/sfx.md) ・ [任意の参照解析](skills/tonejs-game-audio/references/reference.md) ・ [接触音の合成コード](skills/tonejs-game-audio/assets/metal.mjs)
 
 ## v0.6.0　Glass Harbor / 空間とミックス
 

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Small Metals · 07</title>
+<style>
+body{margin:4vh auto;padding:0 5%;max-width:740px;background:#09151f;color:#e8f2f5;font:16px/1.6 system-ui}
+h1{font-size:clamp(34px,7vw,58px);letter-spacing:-.05em;line-height:1.2;margin:8px 0}
+small,a,output{color:#7ae5cd}h2,summary{font-size:18px;font-weight:600}p,label{color:#b4ccd7}
+section,details{border-top:1px solid #375364;margin-top:22px;padding-top:12px}
+button,select,input{font:inherit;color:inherit;background:#193241;border:1px solid #416171;border-radius:8px;padding:8px;margin:4px;max-width:94%;accent-color:#7ae5cd}
+button,summary,select{cursor:pointer}button:hover{border-color:#7ae5cd}#single{background:#7ae5cd;color:#09151f;font-weight:bold}
+#adjust label{display:grid;grid-template-columns:6em 1fr 5em;align-items:center}
+input[type=range]{min-width:0;width:96%;padding:0}audio{width:100%}output{display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<small>GAME AUDIO　/　07　 ·　 <a href="/">Glass Harbor</a></small>
+<h1>Small Metals</h1>
+<p>ファイル不要。音量を下げてから、まず「単音」で確認してください。</p>
+<select id="kind" aria-label="音の種類"></select>
+<button id="single">単音</button><button id="repeat">連打 × 4</button><button id="stop">停止</button>
+<div id="adjust"></div>
+<button id="reset">初期値</button><button id="save">WAV保存</button><button id="recipe">設定を保存</button>
+<output id="summary" aria-live="polite"></output>
+<section><h2>Break ／ 短い2音を比較</h2>
+<audio id="ab" controls preload="none" src="/Break-AB-v07.wav"></audio>
+<p>0秒から旧版、1.2秒から新版、2.5秒から新版と元の衝撃音。上のスライダーは単音と連打用です。</p></section>
+<details><summary>任意の参照音から設定を試す</summary>
+<p>音声・MP4または旧 Reference.json を選択。音声は開始位置から最大12秒を端末内で解析します。下の区間を選び、短い金属音に合う初期値を試せます。</p>
+<label>開始 秒<input id="offset" type="number" value="0" step=".01" min="0" style="width:6em"></label>
+<input type="file" id="file" accept="audio/*,video/mp4,.json"><button id="inspect">解析</button>
+<output id="message" aria-live="polite"></output>
+<div id="result" hidden>
+<select id="events" aria-label="検出区間"></select><button id="apply">金具の初期値に反映</button>
+<button id="compare">原音 → 現在の音</button><button id="report">解析結果を保存</button>
+<pre id="stats"></pre></div>
+<p>音程とノイズによる汎用の再合成は <a href="/Reference-Lab.html">Reference Lab</a> で試せます。</p>
+</details>
+<script type="module">
+import {metal,gestures} from './metal.mjs'
+import {inspectAudio,inspectLegacy,suggest} from './reference.mjs'
+import {wav} from './check.mjs'
+const $=k=>document.getElementById(k),sr=44100
+const ranges={pitch:['音の高さ',.45,1.8,.01],gap:['接触間隔',.012,.22,.001],ring:['響きの長さ',.008,.12,.001],drag:['擦れ',0,1,.01]}
+let ctx,source,analysis,raw
+function stop(){
+ $('ab').pause()
+ if(source){source.stop();source.disconnect();source=null}
+}
+$('ab').onplay=()=>{if(source){source.stop();source.disconnect();source=null}}
+function settings(){
+ const o={kind:$('kind').value}
+ for(const k of Object.keys(ranges))o[k]=Number($(k).value)
+ return o
+}
+function refresh(){
+ stop()
+ const o=settings()
+ for(const k of Object.keys(ranges))$(k+'Value').textContent=['gap','ring'].includes(k)?Math.round(1000*o[k])+' ms':o[k].toFixed(2)
+ $('summary').textContent='長さ '+Math.round(metal(o).length/44.1)+' ms　·　44.1 kHz モノラル'
+}
+function set(o){
+ if(o.kind)$('kind').value=o.kind
+ for(const k of Object.keys(ranges))$(k).value=o[k]
+ refresh()
+}
+for(const [k,v] of Object.entries(gestures))$('kind').add(new Option(v.title,k))
+for(const [k,[title,min,max,step]] of Object.entries(ranges)){
+ const label=document.createElement('label')
+ label.innerHTML=title+'<input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"><span id="'+k+'Value"></span>'
+ $('adjust').append(label);$(k).oninput=refresh
+}
+$('reset').onclick=$('kind').onchange=()=>set(gestures[$('kind').value])
+$('reset').onclick()
+function context(){return ctx??=new AudioContext({sampleRate:sr})}
+async function play(clips,interval){
+ stop()
+ const c=context()
+ await c.resume()
+ const n=Math.max(...clips.map((v,i)=>v.length+i*interval))
+ const b=c.createBuffer(1,n,sr),y=b.getChannelData(0)
+ clips.forEach((x,j)=>x.forEach((v,i)=>y[j*interval+i]+=.72*v))
+ source=c.createBufferSource();source.buffer=b;source.connect(c.destination)
+ const s=source;s.onended=()=>{s.disconnect();if(source===s)source=null};s.start()
+}
+$('single').onclick=()=>play([metal(settings())],0)
+$('repeat').onclick=()=>play([7,8,9,10].map(seed=>metal({...settings(),seed})),8820)
+$('stop').onclick=stop
+function save(name,data,type){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('save').onclick=()=>save(settings().kind+'.wav',wav(metal(settings())),'audio/wav')
+$('recipe').onclick=()=>save('Metal.json',JSON.stringify(settings(),null,2),'application/json')
+function clear(){
+ stop();$('result').hidden=true;$('events').replaceChildren();$('message').textContent=''
+ raw=analysis=null
+}
+$('file').onchange=$('offset').oninput=clear
+$('inspect').onclick=async()=>{
+ clear()
+ const file=$('file').files[0]
+ if(!file){$('message').textContent='ファイルを選択してください';return}
+ $('inspect').disabled=$('file').disabled=$('offset').disabled=true
+ try{
+  let offset=0
+  if(file.name.toLowerCase().endsWith('.json')){
+   if(file.size>3000000)throw Error('JSONが大きすぎます')
+   analysis=inspectLegacy(JSON.parse(await file.text()))
+  }else{
+   const b=await context().decodeAudioData(await file.arrayBuffer())
+   const start=Math.round(Math.max(0,Number($('offset').value))*sr)
+   if(start>=b.length)throw Error('開始位置が範囲外です')
+   offset=start/sr
+   raw=new Float32Array(Math.min(b.length-start,sr*12))
+   for(let c=0;c<b.numberOfChannels;c++){
+    const x=b.getChannelData(c)
+    for(let i=0;i<raw.length;i++)raw[i]+=x[start+i]/b.numberOfChannels
+   }
+   analysis=inspectAudio(raw)
+  }
+  analysis.offsetSeconds=offset
+  if(!analysis.events.length)throw Error('有音区間を検出できませんでした')
+  analysis.events.forEach((e,i)=>$('events').add(new Option((i+1)+'　'+(offset+e.startMs/1000).toFixed(3)+' – '+(offset+e.endMs/1000).toFixed(3)+' 秒',i)))
+  $('compare').hidden=!raw
+  $('message').textContent=raw?'音量変化から区間を推定しました。数値は選択範囲の先頭からの経過時間です。':'旧JSONの時間分解能は約5.8 msです。原音は含まれません。'
+  $('events').onchange();$('result').hidden=false
+ }catch(e){$('message').textContent='解析できません　'+e.message}
+ finally{$('inspect').disabled=$('file').disabled=$('offset').disabled=false}
+}
+const selected=()=>analysis.events[Number($('events').value)]
+$('events').onchange=()=>{$('stats').textContent=JSON.stringify(selected(),null,2)}
+$('apply').onclick=()=>set(suggest(selected()))
+$('report').onclick=()=>save('Events-v2.json',JSON.stringify(analysis),'application/json')
+$('compare').onclick=()=>{
+ const e=selected(),x=raw.slice(Math.floor(e.startMs*44.1),Math.ceil(e.endMs*44.1))
+ const clips=[x,metal(settings())],energy=clips.map(a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)))
+ const gain=Math.min(...clips.map((a,i)=>.28*energy[i]/a.reduce((p,v)=>Math.max(p,Math.abs(v)),1e-9)))
+ if(!(gain>0))return
+ play(clips.map((a,i)=>a.map(v=>v*gain/energy[i])),Math.max(...clips.map(a=>a.length))+13230)
+}
+</script></html>

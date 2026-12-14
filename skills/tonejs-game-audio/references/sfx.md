@@ -2,9 +2,33 @@
 
 まず音を消した状態で、視覚だけでは読み落とす出来事を選ぶ。選択音はフォーカスが変わった瞬間、足音は接地、衝突音は接触開始で鳴らす。フレームごとの判定から同じ音を連続発火させない。
 
+## 短い金属音を言葉から作る
+
+「小箱の金具がチャキッと閉まる」なら、触れる音と止まる音を分ける。assets/metal.mjs の metal は 44.1 kHz のモノラル Float32Array を返す。最初に用途で選び、数値は聴いて調整する。
+
+|手がかり|kind|調整|
+|---|---|---|
+|小箱・軽く留まる|clasp|gap を 0.06〜0.10 秒で振り、二つの接触をつなぐ|
+|鍵束・細く揺れる|key|pitch を上げ、ring で余韻を残す|
+|重いケース・鈍く止まる|case|pitch と ring を下げ、drag で擦れを調整する|
+
+```js
+import {metal} from './metal.mjs'
+import {wav} from './check.mjs'
+const recipe = {kind:'clasp', gap:.081, ring:.025, pitch:.87, drag:.77}
+const clips = [7,8,9,10].map(seed => metal({...recipe,seed}))
+const bytes = wav(clips[0])
+```
+
+再生時は準備中に ctx.createBuffer(1,clip.length,44100) にコピーし、発音ごとに順送りする。既存バンクなら bank.sounds.clasp にバッファ配列を追加して game.se('clasp') を呼ぶ。標準の連打制限は未登録の音で190 ms。
+
+- 擦れて聞こえるだけなら、最初に drag を下げて二度目の接触を確認する。ベルに寄りすぎれば ring を短くする。gap は主接触間、ring は最長モードの減衰時定数で、ともに秒。
+- 低い衝撃の飽和処理と、高い金属の余韻を別に調整する。合成済みの全体に強いローパスをかける前に、特徴的な高域が残るか確認する。
+- 気に入った音がある場合は時間範囲を固定し、変更した短音だけを音量合わせしてから全体でも聴く。音量の一致だけで材質の一致を判断しない。
+
 ## 新版の編集先
 
-assets/foley.mjs の foley を先に読む。impact と land は [物理音響](contact.md) を参照。designs.impact は v0.2 比較用。step は floor 指定を優先する。piston は始動・駆動・排気・終端の衝突を別の時刻で重ねた例。素材の役割、時間差、共鳴の長さを編集する。足元を変えるときは bank.sounds.step = footsteps(ctx,'step-metal') とし、移動フレームごとに再合成しない。step と impact の音程差分は4種。cues の先頭値は新版でも連打制限に使用する。
+assets/foley.mjs の foley を先に読む。impact と land は [物理音響](contact.md) を参照。designs.impact は v0.2 比較用。step は floor 指定を優先する。piston は始動・駆動・排気・終端の衝突を別の時刻で重ねた例。素材の役割、時間差、共鳴の長さを編集する。足元を変えるときは mixing.mjs の replaceSteps(ctx,bank,footsteps(ctx,'step-metal')) とし、移動フレームごとに再合成しない。step と impact の音程差分は4種。cues の先頭値は新版でも連打制限に使用する。
 
 ## 前版のレイヤーを組む
 
@@ -21,6 +45,6 @@ assets/score.mjs の cues は先頭が同じイベントの最短間隔（秒）
 
 新しい cue を追加する場合は試聴画面の表示名、差分数、イベント名も更新する。音程の意味がある UI は固定し、足音等では乱数シードと音程だけを変えた 前版は3差分、新版は4差分を順送りする。連打制限で重要通知が消えるなら通知専用の発音枠を予約し、他の枠を減らして上限を保つ。
 
-## 参照音がある場合
+## 参照音がある場合だけ [任意の解析](reference.md) を使う
 
 提供された音を decodeAudioData で読み、チャンネルごとに assets/check.mjs の measure を使う。first と last は絶対振幅 0.001 超のサンプル番号。秒へは元の sampleRate で割る。5 ms 窓の RMS の推移で立上りと減衰を比較し、音量差に引きずられないようピークを揃えたコピーでも見る。周期音なら中央の安定区間で自己相関の周期を調べる。ノイズや複音で周期が曖昧なら音高を断定しない。参照と試作の長さ、立上り、帯域の差を一つずつ詰める。
