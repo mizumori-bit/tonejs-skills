@@ -1,8 +1,23 @@
-# tonejs-skills　v0.7.0
+# tonejs-skills　v0.8.0
 
-Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。主題・変奏・展開・回帰の流れを持つ16小節のループ曲を、旧版と同じ楽器で試聴できます。APIキーと録音素材は不要です。
+Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、16小節の探索曲と戦闘曲に重ねて試せます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.8.0　Material Lab
+
+参照音なしで10種類の材質を叩く、落とす、擦る。大きさ・強さ・制振・打点を調整し、4連打と音量を合わせた比較で確かめます。合成には演出用に調整した値を使います。
+
+|試聴ファイル|収録順|
+|---|---|
+|[打音 12.5秒](examples/Materials-tap-v08.wav)|薄い鋼板 → 厚い鋳鉄 → アルミ → 真鍮 → ガラス → 陶器 → 木箱 → 石 → 硬質樹脂 → ゴム|
+|[落下 7秒](examples/Materials-drop-v08.wav)|ガラス → 木箱 → 硬質樹脂 → ゴム|
+|[摩擦 5.5秒](examples/Materials-slide-v08.wav)|薄い鋼板 → 木箱 → 石 → ガラス → ゴム|
+
+- **手軽に試す**　[Material-Lab.html](skills/tonejs-game-audio/assets/Material-Lab.html) をダウンロードして開きます。通信やインストールは不要です。WAVと設定JSONを保存できます。
+- **BGMと合わせる**　初回は `npm install`、起動は `npm start`。[メイン画面](http://127.0.0.1:4173/) で「音源を準備」→「戦闘」→「効果音と距離」の「材質音」で試します。従来の衝突・着地音も残しています。
+- **ゲームに組み込む**　[材質別の設計と組み込み例](skills/tonejs-game-audio/references/materials.md) を参照。SE単体なら [materials.mjs](skills/tonejs-game-audio/assets/materials.mjs) を使えます。
+- **再生成**　`npm run build:materials` で materials.template.html と合成コードから単体HTMLと3本のWAVを生成します。テストは `npm test`。
 
 ## v0.7.0　Small Metals
 

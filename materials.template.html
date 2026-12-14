@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Material Lab · 08</title>
+<style>
+*{box-sizing:border-box}body{background:#0b151d;color:#ecf6fa;font:16px/1.55 system-ui;margin:4vh auto;max-width:900px;padding:0 5vw 5vh}
+h1{font-size:clamp(34px,7vw,60px);margin:0;letter-spacing:-.055em}small,output{color:#74e5c9}small{letter-spacing:.2em}p,label{color:#afc7d5}
+button,select{font:inherit;cursor:pointer;background:#172d3b;color:inherit;border:1px solid #36505e;border-radius:8px;padding:10px;margin:3px}
+button:hover,button:focus-visible{border-color:#74e5c9}button[aria-pressed=true],#single{background:#74e5c9;color:#0b151d}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}#tiles button{text-align:left;min-height:72px}
+span{display:block;font-size:12px;opacity:.76}section{border-top:1px solid #34505e;margin-top:20px;padding-top:14px}
+#shape label{display:grid;grid-template-columns:5em 1fr 4em;align-items:center;padding:4px 0}
+input{min-width:0;accent-color:#74e5c9}label output{text-align:right}
+canvas{width:100%;background:#0f202b;margin-top:14px;border-radius:7px}#status{display:block;min-height:2em}
+h2{font-size:17px}pre{overflow:auto}button:disabled{opacity:.5}
+</style>
+<small>GAME AUDIO　 /　 08</small>
+<h1>Material Lab</h1>
+<p>音量を下げてから、材質を選んでください。同じ動作で音を比較できます。</p>
+<div id="motions"></div>
+<div id="tiles"></div>
+<canvas width="1200" height="142" id="wave" aria-label="選択した音の波形"></canvas>
+<output id="status" aria-live="polite"></output>
+<button id="single">単音</button><button id="repeat">4連打</button><button id="all">10種類を順に聴く</button><button id="stop">停止</button>
+<section>
+<h2>鳴らし方</h2>
+<div id="shape"></div>
+<button id="reset">初期値</button><button id="seed">次のバリエーション</button>
+<p>大きさを上げると響きが低くなります。制振を上げると余韻が短くなります。打点は振動のどの部分に触れるかを表す相対位置です。</p>
+</section>
+<section>
+<h2>設定を比較する</h2>
+<button id="pin">現在の音を A に記録</button><button id="pair" disabled>A → 現在の音</button>
+<label><input id="match" type="checkbox" checked>比較時にRMSを揃える</label>
+<p id="info">材質や打点を変更し、記録した音と比較できます。</p>
+<button id="wav">WAV保存</button><button id="json">設定を保存</button>
+<details><summary>設定と測定値</summary><pre id="spec"></pre></details>
+</section>
+<script>
+'use strict'
+/* MATERIAL_ENGINE */
+const $=id=>document.getElementById(id)
+const limits={size:['大きさ',.5,2.5,1],force:['強さ',.02,1,.72],damping:['制振',0,1,.12],point:['打点',.01,.99,.31]}
+let o={material:'steel',motion:'tap',seed:0},clip,held,ctx,playing,timer
+const tiles={},tabs={}
+function cancel(){
+ clearInterval(timer)
+ if(playing){playing.stop();playing.disconnect();playing=null}
+}
+function label(p){return materials[p.material].label+'　/　'+motions[p.motion]}
+function show(){
+ cancel()
+ for(const k in tiles)tiles[k].setAttribute('aria-pressed',String(k===o.material))
+ for(const k in tabs)tabs[k].setAttribute('aria-pressed',String(k===o.motion))
+ for(const k in limits)$(k+'V').textContent=o[k].toFixed(2)
+ clip=materialSound(o)
+ const m=measure(clip)
+ $('spec').textContent=JSON.stringify({options:o,peak:m.peak,rms:m.rms,frames:clip.length},null,2)
+ $('status').textContent=label(o)+'　·　'+(clip.length/sr).toFixed(2)+' 秒　·　差分 '+o.seed
+ const g=$('wave').getContext('2d')
+ g.clearRect(0,0,1200,142);g.fillStyle='#74e5c9'
+ for(let i=0;i<1200;i++){
+  let v=0
+  for(let j=Math.floor(i*clip.length/1200);j<(i+1)*clip.length/1200;j++)v=Math.max(v,Math.abs(clip[j]))
+  const h=68*Math.sqrt(v/.23)
+  g.fillRect(i,71-h,1,1+2*h)
+ }
+}
+async function listen(list,mode='one',names=[]){
+ cancel()
+ try{
+  ctx??=new AudioContext()
+  const repeat=mode==='repeat',aligned=mode==='compare'&&$('match').checked
+  const power=list.map(x=>Math.sqrt(x.reduce((s,v)=>s+v*v,0)))
+  const target=Math.min(...power)
+  const interval=repeat?Math.round(sr*.25):Math.max(...list.map(x=>x.length))+Math.round(sr*.15)
+  const b=ctx.createBuffer(1,interval*(list.length-1)+list.at(-1).length,sr)
+  const y=b.getChannelData(0)
+  list.forEach((x,i)=>{
+   const gain=(repeat?.8:1.55)*(aligned?target/Math.max(1e-9,power[i]):1)
+   for(let j=0;j<x.length;j++)y[interval*i+j]+=gain*x[j]
+  })
+  const s=ctx.createBufferSource()
+  s.buffer=b;s.connect(ctx.destination);playing=s
+  await ctx.resume()
+  if(playing!==s)return
+  const start=ctx.currentTime
+  s.onended=()=>{s.disconnect();if(playing===s){playing=null;clearInterval(timer);$('status').textContent=label(o)+'　·　再生終了'}}
+  s.start()
+  if(names.length){
+   const mark=()=>{$('status').textContent=names[Math.min(names.length-1,Math.floor((ctx.currentTime-start)*sr/interval))]}
+   mark();timer=setInterval(mark,35)
+  }
+ }catch(e){$('status').textContent=e.message}
+}
+for(const [k,m] of Object.entries(materials)){
+ const b=document.createElement('button');tiles[k]=b
+ b.innerHTML=m.label+'<span>'+m.hz+' Hz 基準</span>'
+ b.onclick=()=>{o.material=k;show();listen([clip])}
+ $('tiles').append(b)
+}
+for(const [k,title] of Object.entries(motions)){
+ const b=document.createElement('button');tabs[k]=b;b.textContent=title
+ b.onclick=()=>{o.motion=k;show();listen([clip])}
+ $('motions').append(b)
+}
+for(const [k,[name,min,max]] of Object.entries(limits)){
+ const l=document.createElement('label')
+ l.innerHTML=name+'<input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step=".01"><output id="'+k+'V"></output>'
+ $('shape').append(l)
+ $(k).oninput=()=>{o[k]=Number($(k).value);show()}
+}
+$('reset').onclick=()=>{
+ o.seed=0
+ for(const [k,v] of Object.entries(limits))$(k).value=o[k]=v[3]
+ show()
+}
+$('reset').onclick()
+$('stop').onclick=()=>{cancel();$('status').textContent='停止'}
+$('single').onclick=()=>listen([clip])
+$('repeat').onclick=()=>listen([0,1,2,3].map(i=>materialSound({...o,seed:(o.seed+i)%65536})),'repeat')
+$('seed').onclick=()=>{o.seed=(o.seed+1)%65536;show();listen([clip])}
+$('all').onclick=()=>{
+ const choices=Object.keys(materials).map(material=>({...o,material}))
+ listen(choices.map(materialSound),'compare',choices.map(label))
+}
+$('pin').onclick=()=>{
+ held={options:{...o},clip};$('pair').disabled=false
+ $('info').textContent='A　'+label(o)+'　·　'+Object.keys(limits).map(k=>limits[k][0]+' '+o[k]).join('　')+'　差分 '+o.seed
+}
+$('pair').onclick=()=>listen([held.clip,clip],'compare',['A　'+label(held.options),'B　'+label(o)])
+function save(data,type,suffix){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([data],{type}))
+ a.download=o.material+'-'+o.motion+'-'+o.seed+suffix;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('wav').onclick=()=>save(wav(clip),'audio/wav','.wav')
+$('json').onclick=()=>save(JSON.stringify(o,null,2),'application/json','.json')
+</script></html>

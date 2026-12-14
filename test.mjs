@@ -1,3 +1,5 @@
+import {materials,motions,materialPlan,materialSound} from './skills/tonejs-game-audio/assets/materials.mjs'
+import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
 import {masterBank,printMix,meter,matchStereo,replaceSteps,listenStereo} from './skills/tonejs-game-audio/assets/mixing.mjs'
@@ -237,4 +239,27 @@ for(const fn of [()=>metal({gap:-1}),()=>metal({pitch:NaN}),()=>inspectLegacy({}
  let caught=false
  try{fn()}catch{caught=true}
  assert(caught,'reject invalid settings')
+}
+
+for(const material of Object.keys(materials))for(const motion of Object.keys(motions)){
+ const opts={material,motion},y=materialSound(opts),m=measure(y)
+ assert(m.peak<=.22301&&m.peak>.01&&m.seam===0,'material levels '+material+motion)
+ const plan=materialPlan(opts)
+ assert(plan.frames===y.length && plan.hits.every((h,i)=>!i||
+  (h.at>plan.hits[i-1].at && h.strength<plan.hits[i-1].strength)),'impact timing')
+}
+const pluck=materialSound(),same=materialSound(),variation=materialSound({seed:1})
+assert(pluck.every((v,i)=>v===same[i])&&variation.some((v,i)=>v!==pluck[i]),'material seeds')
+assert(materialSound({force:0}).every(v=>v===0),'zero force')
+assert(measure(materialSound({force:.2})).rms<measure(pluck).rms,'force dynamics')
+assert(materialPlan({damping:.9}).decay<materialPlan().decay,'damping')
+const objects=materialBuffers(stereoCtx,{material:'glass',seed:65535},'hall')
+assert(objects.length===4&&objects.every(b=>measure(b.getChannelData(0)).peak<.23),'room levels')
+const objectPlayer=createGame(stereoCtx,{...hall,sounds:{object:objects}})
+assert(objectPlayer.se('object')&&!objectPlayer.se('object'),'object playback throttle')
+objectPlayer.dispose()
+for(const bad of [{motion:'roll'},{material:'toString'},{force:Infinity},{damping:-1},{point:2},{size:0},{seed:.4}]){
+ let failed=false
+ try{materialSound(bad)}catch{failed=true}
+ assert(failed,'invalid material input')
 }

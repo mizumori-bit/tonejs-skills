@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Material Lab · 08</title>
+<style>
+*{box-sizing:border-box}body{background:#0b151d;color:#ecf6fa;font:16px/1.55 system-ui;margin:4vh auto;max-width:900px;padding:0 5vw 5vh}
+h1{font-size:clamp(34px,7vw,60px);margin:0;letter-spacing:-.055em}small,output{color:#74e5c9}small{letter-spacing:.2em}p,label{color:#afc7d5}
+button,select{font:inherit;cursor:pointer;background:#172d3b;color:inherit;border:1px solid #36505e;border-radius:8px;padding:10px;margin:3px}
+button:hover,button:focus-visible{border-color:#74e5c9}button[aria-pressed=true],#single{background:#74e5c9;color:#0b151d}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}#tiles button{text-align:left;min-height:72px}
+span{display:block;font-size:12px;opacity:.76}section{border-top:1px solid #34505e;margin-top:20px;padding-top:14px}
+#shape label{display:grid;grid-template-columns:5em 1fr 4em;align-items:center;padding:4px 0}
+input{min-width:0;accent-color:#74e5c9}label output{text-align:right}
+canvas{width:100%;background:#0f202b;margin-top:14px;border-radius:7px}#status{display:block;min-height:2em}
+h2{font-size:17px}pre{overflow:auto}button:disabled{opacity:.5}
+</style>
+<small>GAME AUDIO　 /　 08</small>
+<h1>Material Lab</h1>
+<p>音量を下げてから、材質を選んでください。同じ動作で音を比較できます。</p>
+<div id="motions"></div>
+<div id="tiles"></div>
+<canvas width="1200" height="142" id="wave" aria-label="選択した音の波形"></canvas>
+<output id="status" aria-live="polite"></output>
+<button id="single">単音</button><button id="repeat">4連打</button><button id="all">10種類を順に聴く</button><button id="stop">停止</button>
+<section>
+<h2>鳴らし方</h2>
+<div id="shape"></div>
+<button id="reset">初期値</button><button id="seed">次のバリエーション</button>
+<p>大きさを上げると響きが低くなります。制振を上げると余韻が短くなります。打点は振動のどの部分に触れるかを表す相対位置です。</p>
+</section>
+<section>
+<h2>設定を比較する</h2>
+<button id="pin">現在の音を A に記録</button><button id="pair" disabled>A → 現在の音</button>
+<label><input id="match" type="checkbox" checked>比較時にRMSを揃える</label>
+<p id="info">材質や打点を変更し、記録した音と比較できます。</p>
+<button id="wav">WAV保存</button><button id="json">設定を保存</button>
+<details><summary>設定と測定値</summary><pre id="spec"></pre></details>
+</section>
+<script>
+'use strict'
+// Material studies. Game-scale, ear-tuned parameters, not measured constants.
+// label, root Hz, T60 seconds, upper loss, edge brightness, grain, rebound,
+// friction centre Hz, relative modes, body mix, modal gain
+const profiles={
+ steel:['薄い鋼板',317,1.14,.16,.89,.32,.57,3160,[1,1.47,2.13,2.58,3.28,4.77,6.1,7.68,10.43,13.2,17.4],.33,.73],
+ iron:['厚い鋳鉄',173,.64,.23,.65,.46,.31,1390,[1,1.74,2.11,2.93,3.69,5.33,7.21,9.69,12.6],.86,.74],
+ aluminum:['アルミ',612,.48,.24,.97,.23,.48,4450,[1,1.71,2.81,3.09,4.67,5.11,6.35,8.29,11.36],.28,.65],
+ brass:['真鍮',464,1.31,.12,.74,.17,.44,2400,[1,1.012,2.01,2.68,3.55,4.33,5.81,7.66,9.84,13.32],.34,.77],
+ glass:['ガラス',1054,1.46,.095,1,.07,.52,6240,[1,1.007,2.32,2.35,4.08,6.4,8.86,11.51],.13,.72],
+ ceramic:['陶器',786,.57,.3,.84,.27,.35,3450,[1,1.53,2.47,3.14,4.36,5.24,7.29,9.1],.42,.61],
+ wood:['木箱',215,.235,.43,.42,.63,.39,880,[1,1.83,2.78,4.13,5.42,8.91,12.74],.84,.71],
+ stone:['石',392,.148,.34,.72,.96,.29,2190,[1,1.37,1.96,2.69,3.51,4.73,6.28,9.61,11.53],.68,.49],
+ plastic:['硬質樹脂',526,.126,.55,.64,.34,.61,1640,[1,1.37,2.09,2.85,3.3,4.18,6.29],.39,.68],
+ rubber:['ゴム',119,.107,.74,.13,.12,.76,560,[1,1.78,2.46,4.14],.9,.54]
+}
+const materials=Object.fromEntries(Object.entries(profiles).map(([key,[label,hz,t60,loss,edge,grain,rebound,friction,ratios,body,gain]])=>
+ [key,{label,hz,t60,loss,edge,grain,rebound,friction,ratios,body,gain}]))
+const motions={tap:'打つ',drop:'落とす',slide:'擦る'}
+const sr=44100,twopi=2*Math.PI
+function materialPlan(options={}){
+ const o={material:'wood',motion:'tap',size:1,force:.72,damping:.12,point:.31,seed:0,...options}
+ if(!Object.hasOwn(materials,o.material)||!Object.hasOwn(motions,o.motion))throw RangeError('material or motion')
+ for(const [key,a,b] of [['size',.5,2.5],['force',0,1],['damping',0,1],['point',.01,.99],['seed',0,65535]]){
+  if(!Number.isFinite(o[key])||o[key]<a||o[key]>b)throw RangeError(key)
+ }
+ if(!Number.isInteger(o.seed))throw RangeError('seed')
+ const m=materials[o.material],slide=o.motion==='slide',scale=Math.sqrt(o.size)
+ const hits=[{at:0,strength:1}]
+ if(o.motion==='drop'&&o.force>0){
+  let t=0,s=1
+  for(let i=0;i<8;i++){
+   s*=m.rebound
+   if(s<.055)break
+   t+=s*(.15+.34*o.force)
+   hits.push({at:t,strength:s**.91})
+  }
+ }
+ const length=slide?.49+.22*scale:0
+ const decay=m.t60*scale/(1+7*o.damping**1.5)*(slide?.48:1)
+ return {o,m,hits,length,decay,frames:Math.ceil(sr*(length+hits.at(-1).at+Math.max(.28,decay+.036)))}
+}
+
+// Excitation and direct contact are separate from the ringing body.
+function materialSound(options={}){
+ const {o,m,hits,length,decay,frames}=materialPlan(options)
+ const out=new Float32Array(frames)
+ if(o.force===0)return out
+ let state=o.seed+91762
+ const noise=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/2147483648)-1
+ const detune=(1+noise()*.009)/o.size,point=o.point+.014*noise()
+ const excite=new Float32Array(frames),scale=Math.sqrt(o.size),edge=m.edge
+ function grain(at,amp,width){
+  const start=Math.round(at*sr),n=Math.max(3,Math.round(sr*width))
+  for(let j=0;j<n;j++)excite[start+j]+=amp*Math.sin(Math.PI*j/n)*1.57/n
+ }
+ if(length){
+  // Pressure and slip rate change during the stroke. Small impacts excite the same modes.
+  let p=0,lo=0,bp=0
+  const w=twopi*m.friction/(sr*scale),k=2*Math.sin(w/2)
+  const rubber=o.material==='rubber'
+  for(let i=0;i<sr*length;i++){
+   const t=i/sr,u=t/length,pressure=Math.sin(Math.PI*u)**.68
+   const slip=.47+.53*Math.sin(Math.PI*u)+.13*Math.sin(38*t)
+   lo+=k*bp;bp+=k*(noise()-lo-.38*bp)
+   p+=twopi*(rubber?715:2350)*detune*(.6+.4*slip+.06*Math.sin(63*t)+(rubber?.16*bp+.068*Math.sin(307*t):0))/sr
+   const squeak=rubber?.16:.046*(1-m.grain)
+   out[i]=pressure*(.48*bp*((rubber?.92:.32)+m.grain)*slip*(1+m.grain*(.26*Math.sin(128*t)+.25*Math.sin(87*t)))+
+    squeak*Math.sin(p+1.35*Math.sin(2*p)+(rubber?2.2:.32)*bp)*Math.max(0,Math.sin(t*27))**.45)
+  }
+  for(let t=.004;t<length;t+=(.0012+.007*m.grain)*(1+.7*noise())){
+   const u=t/length
+   grain(t,noise()*(.045+.25*m.grain)*Math.sin(Math.PI*u),(.00017+.00068*(1-edge))*scale)
+  }
+ }else{
+  for(const {at,strength:s} of hits){
+   const width=(.000098+.00195*(1-edge)**2)*scale/(.73+.36*o.force)/s**.16
+   grain(at,s,width)
+   grain(at+.0019+.0012*noise(),s*.19,width*1.4)
+   const start=Math.round(at*sr),n=Math.round(sr*.135*scale)
+   let lp=0,phase=0
+   const cut=1-Math.exp(-twopi*(380+10200*edge**2)*Math.sqrt(s)/sr)
+   for(let i=0;i<n;i++){
+    const t=i/sr,attack=Math.min(1,i/(5+45*(1-edge)))
+    lp+=cut*(noise()-lp)
+    phase+=twopi*(84+Math.min(300,m.hz)*.51*Math.exp(-t/.009))/scale/sr
+    const thud=m.body*Math.sin(phase)*Math.exp(-t/(.018*scale))
+    out[start+i]+=s*attack*(thud+.95*lp*Math.exp(-t/(.002+.008*m.grain)))
+   }
+   // Secondary contacts and cavity noise distinguish short, heavily damped surfaces.
+   if(o.material==='plastic'){
+    grain(at+.009+.001*noise(),.54*s,width*.64)
+    grain(at+.013,.21*s,width*.85)
+   }
+   if(o.material==='wood'){
+    const hz=384/scale
+    for(let i=0;i<sr*.11;i++){
+     const t=i/sr
+     out[start+i]+=s*.56*(Math.sin(twopi*hz*t)+.58*Math.sin(twopi*hz*.51*t))*
+      Math.min(1,t/.002)*Math.exp(-t/.024)
+    }
+    grain(at+.006,.31*s,width*.61)
+   }
+   if(['stone','iron','steel','aluminum','wood','plastic'].includes(o.material)){
+    const [count,hz,level,span]={
+     stone:[18,3200,.56,.058],iron:[9,1610,.49,.048],steel:[6,4570,.33,.033],
+     aluminum:[5,6570,.44,.014],wood:[6,1150,.32,.02],plastic:[4,2700,.54,.013]
+    }[o.material]
+    for(let j=0;j<count;j++){
+     const v=.5+.5*noise(),offset=start+Math.round(sr*(.0009+span*v*v))
+     const w=twopi*hz*(1+.54*noise())/scale/sr
+     let phase=0
+     for(let k=0;k<590;k++){
+      phase+=w
+      out[offset+k]+=s*level*(1-.71*v)*Math.min(1,k/9)*Math.exp(-k/118)*
+       (.5*Math.sin(phase)+.82*noise())
+     }
+    }
+   }
+   for(let j=0;j<Math.round(2+12*m.grain);j++){
+    const u=(1+noise())*.5
+    grain(at+.003+.046*u*m.grain,s*m.grain*.33*(1-u)*noise(),width*.76)
+   }
+  }
+ }
+ for(const [j,ratio] of m.ratios.entries()){
+  const hz=m.hz*ratio*detune
+  if(hz>.43*sr)continue
+  const w=twopi*hz/sr
+  const radius=Math.exp(-Math.log(1000)*(1+m.loss*(ratio-1))/(sr*decay))
+  const a=2*radius*Math.cos(w),b=radius*radius
+  const g=Math.sin(w)*m.gain*(.12+.88*Math.abs(Math.sin(Math.PI*(j+1)*point)))/ratio**.44
+  let h=0,v=0
+  for(let i=0;i<frames;i++){
+   const z=a*h-b*v+g*excite[i];v=h;h=z
+   out[i]+=z
+  }
+ }
+ const gain=1.11*o.force**.77*({glass:.74,brass:.83,steel:.9,plastic:1.27,stone:1.21,aluminum:1.17}[o.material]??1)
+ let dc=0
+ for(let i=0;i<frames;i++){
+  dc+=.00285*(out[i]-dc)
+  out[i]=.223*Math.tanh((out[i]-dc)*gain)*Math.min(1,i/6,(frames-1-i)/240)
+ }
+ return out
+}
+
+function measure(x) {
+  if(!x.length) throw Error('empty')
+  let peak=0, energy=0, first=-1, last=-1
+  for(let i=0;i<x.length;i++) {
+    const v=Math.abs(x[i])
+    if(!Number.isFinite(v)) throw Error('non-finite sample')
+    if(v>.001) { if(first<0) first=i;last=i }
+    peak=Math.max(peak,v)
+    energy+=v*v
+  }
+  return {peak,rms:Math.sqrt(energy/x.length),first,last,seam:Math.abs(x[0]-x.at(-1))}
+}
+
+function check(bank) {
+  const rows={}
+  const frames=bank.music.bed.length
+  for (const [key,list] of Object.entries({...bank.sounds,...Object.fromEntries(
+    Object.entries(bank.music).map(([k,b])=>[k,[b]]))})) {
+    list.forEach((b,i)=>{
+      const m=measure(b.getChannelData(0))
+      const music=Object.hasOwn(bank.music,key)
+      if(music && bank.space){
+        if(b.numberOfChannels!==2||b.sampleRate!==44100||b.length!==frames) throw Error('invalid stereo stem')
+        const right=measure(b.getChannelData(1))
+        if([m,right].some(v=>v.first<0||v.peak>.77001||v.seam>.008)) throw Error('invalid stereo '+key)
+        rows[key+'-'+i]={left:m,right}
+        return
+      }
+      if (b.sampleRate!==44100 || b.numberOfChannels!==1 || m.first<0 ||
+          m.peak>(key==='answer'?.12001:music?.24001:.23001) || m.seam>.002 ||
+          (music && b.length!==frames)) throw Error('Audio QA failed '+key+' '+i)
+      rows[key+'-'+i]=m
+    })
+  }
+  return rows
+}
+
+// PCM16 mono or [left,right], uncompressed, no normalization.
+function wav(x,rate=44100) {
+  const tracks=Array.isArray(x)&&x[0] instanceof Float32Array?x:[x]
+  const count=tracks.length,n=tracks[0].length
+  if(count>2||!n||tracks.some(t=>t.length!==n)) throw RangeError('invalid PCM length')
+  const bytes=new Uint8Array(44+n*count*2), d=new DataView(bytes.buffer)
+  const tag=(offset,s)=>[...s].forEach((c,i)=>d.setUint8(offset+i,c.charCodeAt(0)))
+  const u32=(p,v)=>d.setUint32(p,v,true), u16=(p,v)=>d.setUint16(p,v,true)
+  tag(0,'RIFF');u32(4,bytes.length-8);tag(8,'WAVE');tag(12,'fmt ')
+  u32(16,16);u16(20,1);u16(22,count);u32(24,rate);u32(28,rate*2*count)
+  u16(32,2*count);u16(34,16);tag(36,'data');u32(40,n*count*2)
+  for(let c=0;c<count;c++)tracks[c].forEach((v,i)=>{
+    if (!Number.isFinite(v) || Math.abs(v)>1) throw Error('Invalid PCM')
+    d.setInt16(44+(i*count+c)*2,Math.round(v*32767),true)
+  })
+  return bytes
+}
+
+const $=id=>document.getElementById(id)
+const limits={size:['大きさ',.5,2.5,1],force:['強さ',.02,1,.72],damping:['制振',0,1,.12],point:['打点',.01,.99,.31]}
+let o={material:'steel',motion:'tap',seed:0},clip,held,ctx,playing,timer
+const tiles={},tabs={}
+function cancel(){
+ clearInterval(timer)
+ if(playing){playing.stop();playing.disconnect();playing=null}
+}
+function label(p){return materials[p.material].label+'　/　'+motions[p.motion]}
+function show(){
+ cancel()
+ for(const k in tiles)tiles[k].setAttribute('aria-pressed',String(k===o.material))
+ for(const k in tabs)tabs[k].setAttribute('aria-pressed',String(k===o.motion))
+ for(const k in limits)$(k+'V').textContent=o[k].toFixed(2)
+ clip=materialSound(o)
+ const m=measure(clip)
+ $('spec').textContent=JSON.stringify({options:o,peak:m.peak,rms:m.rms,frames:clip.length},null,2)
+ $('status').textContent=label(o)+'　·　'+(clip.length/sr).toFixed(2)+' 秒　·　差分 '+o.seed
+ const g=$('wave').getContext('2d')
+ g.clearRect(0,0,1200,142);g.fillStyle='#74e5c9'
+ for(let i=0;i<1200;i++){
+  let v=0
+  for(let j=Math.floor(i*clip.length/1200);j<(i+1)*clip.length/1200;j++)v=Math.max(v,Math.abs(clip[j]))
+  const h=68*Math.sqrt(v/.23)
+  g.fillRect(i,71-h,1,1+2*h)
+ }
+}
+async function listen(list,mode='one',names=[]){
+ cancel()
+ try{
+  ctx??=new AudioContext()
+  const repeat=mode==='repeat',aligned=mode==='compare'&&$('match').checked
+  const power=list.map(x=>Math.sqrt(x.reduce((s,v)=>s+v*v,0)))
+  const target=Math.min(...power)
+  const interval=repeat?Math.round(sr*.25):Math.max(...list.map(x=>x.length))+Math.round(sr*.15)
+  const b=ctx.createBuffer(1,interval*(list.length-1)+list.at(-1).length,sr)
+  const y=b.getChannelData(0)
+  list.forEach((x,i)=>{
+   const gain=(repeat?.8:1.55)*(aligned?target/Math.max(1e-9,power[i]):1)
+   for(let j=0;j<x.length;j++)y[interval*i+j]+=gain*x[j]
+  })
+  const s=ctx.createBufferSource()
+  s.buffer=b;s.connect(ctx.destination);playing=s
+  await ctx.resume()
+  if(playing!==s)return
+  const start=ctx.currentTime
+  s.onended=()=>{s.disconnect();if(playing===s){playing=null;clearInterval(timer);$('status').textContent=label(o)+'　·　再生終了'}}
+  s.start()
+  if(names.length){
+   const mark=()=>{$('status').textContent=names[Math.min(names.length-1,Math.floor((ctx.currentTime-start)*sr/interval))]}
+   mark();timer=setInterval(mark,35)
+  }
+ }catch(e){$('status').textContent=e.message}
+}
+for(const [k,m] of Object.entries(materials)){
+ const b=document.createElement('button');tiles[k]=b
+ b.innerHTML=m.label+'<span>'+m.hz+' Hz 基準</span>'
+ b.onclick=()=>{o.material=k;show();listen([clip])}
+ $('tiles').append(b)
+}
+for(const [k,title] of Object.entries(motions)){
+ const b=document.createElement('button');tabs[k]=b;b.textContent=title
+ b.onclick=()=>{o.motion=k;show();listen([clip])}
+ $('motions').append(b)
+}
+for(const [k,[name,min,max]] of Object.entries(limits)){
+ const l=document.createElement('label')
+ l.innerHTML=name+'<input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step=".01"><output id="'+k+'V"></output>'
+ $('shape').append(l)
+ $(k).oninput=()=>{o[k]=Number($(k).value);show()}
+}
+$('reset').onclick=()=>{
+ o.seed=0
+ for(const [k,v] of Object.entries(limits))$(k).value=o[k]=v[3]
+ show()
+}
+$('reset').onclick()
+$('stop').onclick=()=>{cancel();$('status').textContent='停止'}
+$('single').onclick=()=>listen([clip])
+$('repeat').onclick=()=>listen([0,1,2,3].map(i=>materialSound({...o,seed:(o.seed+i)%65536})),'repeat')
+$('seed').onclick=()=>{o.seed=(o.seed+1)%65536;show();listen([clip])}
+$('all').onclick=()=>{
+ const choices=Object.keys(materials).map(material=>({...o,material}))
+ listen(choices.map(materialSound),'compare',choices.map(label))
+}
+$('pin').onclick=()=>{
+ held={options:{...o},clip};$('pair').disabled=false
+ $('info').textContent='A　'+label(o)+'　·　'+Object.keys(limits).map(k=>limits[k][0]+' '+o[k]).join('　')+'　差分 '+o.seed
+}
+$('pair').onclick=()=>listen([held.clip,clip],'compare',['A　'+label(held.options),'B　'+label(o)])
+function save(data,type,suffix){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([data],{type}))
+ a.download=o.material+'-'+o.motion+'-'+o.seed+suffix;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('wav').onclick=()=>save(wav(clip),'audio/wav','.wav')
+$('json').onclick=()=>save(JSON.stringify(o,null,2),'application/json','.json')
+</script></html>
