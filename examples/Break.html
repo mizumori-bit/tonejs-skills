@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break / Reference Study 01</title>
+<style>
+body{font:16px/1.65 system-ui;background:#0b1722;color:#ecf6ff;max-width:760px;margin:6vh auto;padding:0 6%}
+h1{font-size:48px;line-height:1.1;margin:8px 0}small,output{color:#70e5d5}p,label{color:#bfd0db}
+button,input{font:inherit;color:inherit;max-width:100%;accent-color:#72e4d6}
+button{background:#163447;border:1px solid #395768;border-radius:8px;padding:11px 14px;margin:3px;cursor:pointer}
+button[aria-pressed=true],#play{background:#70e5d5;color:#081621}
+button:disabled{opacity:.4;cursor:default}section{border-top:1px solid #375263;padding:16px 0;margin-top:16px}
+label{display:flex;align-items:center;gap:12px}input[type=range]{flex:1}output{display:block;margin-top:12px}
+canvas{width:100%;margin-top:10px}
+</style>
+<small>REFERENCE STUDY　/　01</small><h1>Break</h1>
+<p>2つの擦れ、衝撃の低音、高く跳ねる余韻、最後の短い響き。最初は音量を下げてお試しください。</p>
+<div id="parts"></div>
+<canvas width="1200" height="170" id="wave"></canvas>
+<button id="play">合成音</button><button id="original" disabled>原音</button><button id="both" disabled>原音 → 合成音</button><button id="stop">停止</button>
+<section>
+<label>低音<input type="range" id="body" min="0" max="1.6" step=".05" value="1"></label>
+<label>高い余韻<input type="range" id="spark" min="0" max="1.6" step=".05" value="1"></label>
+<label>最後の響き<input type="range" id="air" min="0" max="1.6" step=".05" value="1"></label>
+<button id="reset">初期値</button><button id="save">選択区間の合成音をWAV保存</button>
+</section>
+<section><small>LOCAL A/B</small>
+<p>原音との比較には、解析に使ったMP4を選んでください。解析開始が0秒の場合は下の値をそのまま使えます。比較再生時だけ選択区間のRMSを揃えます。ファイルは端末内で処理します。</p>
+<input type="file" id="file" accept="audio/*,video/mp4">
+<label>原音の開始位置（秒）<input id="offset" type="number" min="0" step=".001" value="6" style="width:6em;background:#112836"></label>
+<output id="status" aria-live="polite">合成音はファイル不要です。</output></section>
+<script>
+'use strict'
+// Friction / Break / Sweep. Seconds relative to 6.000 s in the test window.
+// No recording, analysis file or audio dependency is needed to render.
+const rate=44100
+const regions=[[0,6],[.1,.46],[.5,.83],[1,2.75],[4.69,6]]
+function render({seed=749,body=1,spark=1,air=1}={}){
+ const out=new Float32Array(rate*6)
+ const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)*2-1
+ const tau=2*Math.PI
+ // Pair of bandpass filters in series. Calibrate the stochastic layer before automation.
+ function band(hz,q){
+  const w=tau*hz/rate, a=Math.sin(w)/(2*q), k=a/(1+a),p=2*Math.cos(w)/(1+a),r=2*k-1
+  let u=0,v=0,h=0,j=0
+  return x=>{const z=k*(x-v)+p*h+r*j;v=u;u=x;j=h;h=z;return z}
+ }
+ function layer(bus,start,shape,bands){
+  const n=Math.round(shape.at(-2)*rate),at=Math.round(start*rate)
+  const mix=new Float32Array(n)
+  for(const [hz,q,gain] of bands){
+   const f=band(hz,q),g=band(hz,q),data=new Float32Array(n)
+   let e=0
+   for(let i=-2048;i<n;i++){
+    const v=g(f(random()))
+    if(i>=0){data[i]=v;e+=v*v}
+   }
+   const scale=gain*Math.sqrt(n/e)
+   for(let i=0;i<n;i++)mix[i]+=scale*data[i]
+  }
+  for(let i=0,k=0;i<n&&i+at<bus.length;i++){
+   const t=i/rate
+   while(t>shape[k+2])k+=2
+   const r=(t-shape[k])/(shape[k+2]-shape[k])
+   bus[i+at]+=mix[i]*(shape[k+1]*(1-r)+shape[k+3]*r)
+  }
+ }
+ const main=new Float32Array(out.length)
+ layer(main,.148,[0,0,.04,.013,.08,.027,.099,.065,.116,.044,.134,.087,.15,.028,.171,.019,.20,.002,.24,0],
+  [[1010,3.8,.68],[675,1.7,.19],[1590,2,.50],[3290,1,.49],[11500,1.6,.13]])
+ layer(main,.251,[0,0,.024,.022,.044,.015,.065,.035,.075,.112,.088,.025,.118,.005,.144,0],
+  [[3710,3.8,.72],[2370,2,.52],[630,2,.48],[6500,1.4,.34]])
+ layer(main,.533,[0,0,.032,.015,.065,.031,.088,.02,.108,.033,.118,.19,.124,.125,.14,.041,.172,.019,.22,.004,.25,0],
+  [[310,1.5,.075],[1280,4,.26],[1850,3,.57],[3650,2,.63],[6350,1.3,.6],[10000,1.3,.32]])
+ // Low displacement, broad contact, then a second, rougher midrange swell.
+ const hit=1.092
+ layer(main,hit,[0,0,.002,.24,.014,.21,.025,.12,.065,.09,.145,.035,.20,.011,.285,0],
+  [[2300,.8,.58],[5100,1,.7],[9700,1.4,.52]])
+ layer(main,hit+.003,[0,0,.014,.5,.04,.62,.059,.38,.072,.55,.091,.15,.119,.44,.156,.31,.20,.23,.27,.14,.36,.095,.433,.055,.49,.013,.65,0],
+  [[49,1.55,1.17*body],[86,1.9,.57*body],[212,2.2,.26]])
+ layer(main,hit+.006,[0,0,.007,.13,.05,.086,.095,.118,.126,.25,.139,.14,.156,.315,.177,.14,.19,.223,.238,.139,.263,.191,.30,.1,.34,.082,.38,.048,.407,.074,.447,.026,.53,.012,.70,.004,1.25,0],
+  [[428,2,.8],[770,1.6,.74],[1150,1.6,.55],[1920,1.3,.51],[3500,1.3,.46],[6020,2,.22]])
+ // Short filtered returns and saturation on the body only.
+ let lo=0,dc=0
+ const taps=new Float32Array(out.length)
+ for(let i=0;i<rate*2.8;i++){
+  dc+=.0031*(main[i]-dc)
+  const v=Math.tanh(1.36*(main[i]-dc))/1.36
+  lo+=.26*(v-lo);taps[i]=lo
+  out[i]=v+.16*(taps[i-797]||0)-.105*(taps[i-1579]||0)+.07*(taps[i-2897]||0)
+ }
+ // Independent paired modes leave a beating, bright tail.
+ for(const [t,hz,amp,decay] of [[1.555,8642,.027,.058],[1.642,8660,.018,.041],
+  [1.734,8617,.048,.04],[1.766,8641,.037,.035],[1.822,8763,.083,.032],
+  [1.908,8679,.036,.029],[2.006,8742,.032,.06],[2.161,8725,.025,.032],[2.219,8694,.009,.022]]){
+  const at=Math.round(t*rate)
+  layer(out,t,[0,0,.001,.016*spark,.005,.007*spark,.013,0],[[11400,1.5,1],[15200,2,.6]])
+  for(let i=0;i<rate*decay*8;i++){
+   const s=i/rate
+   out[at+i]+=spark*amp*(t>1.7?1.32:1)*Math.min(1,s/.003)*Math.exp(-s/decay)*
+    (Math.sin(tau*hz*s)+.65*Math.sin(tau*(hz+62)*s)+.18*Math.sin(tau*3997*s))
+  }
+ }
+ // Last cue: narrow the spectrum at 150 ms and let the body return behind it.
+ const start=4.748
+ layer(out,start,[0,0,.002,.255,.05,.19,.102,.187,.137,.21,.151,.052,.168,.018,.239,.017,.274,.057,.326,.046,.405,.024,.55,.012,.8,.004,1.13,0],
+  [[265,2.4,.53],[481,1.7,.54],[820,2,.43],[1170,2,.57],[1540,2,.51]])
+ layer(out,start,[0,0,.003,.168,.08,.16,.132,.139,.155,.31,.174,.257,.208,.21,.246,.103,.286,.115,.34,.094,.415,.053,.51,.032,.61,.018,.73,.009,.92,.0035,1.17,0],
+  [[1880,3,.48*air],[2230,5,.67*air],[2520,5,.45*air],[3150,6,.32*air]])
+ let peak=0
+ for(const v of out)peak=Math.max(peak,Math.abs(v))
+ return out.map(v=>v*.72/peak)
+}
+function wav(x,rate=44100) {
+  const tracks=Array.isArray(x)&&x[0] instanceof Float32Array?x:[x]
+  const count=tracks.length,n=tracks[0].length
+  if(count>2||!n||tracks.some(t=>t.length!==n)) throw RangeError('invalid PCM length')
+  const bytes=new Uint8Array(44+n*count*2), d=new DataView(bytes.buffer)
+  const tag=(offset,s)=>[...s].forEach((c,i)=>d.setUint8(offset+i,c.charCodeAt(0)))
+  const u32=(p,v)=>d.setUint32(p,v,true), u16=(p,v)=>d.setUint16(p,v,true)
+  tag(0,'RIFF');u32(4,bytes.length-8);tag(8,'WAVE');tag(12,'fmt ')
+  u32(16,16);u16(20,1);u16(22,count);u32(24,rate);u32(28,rate*2*count)
+  u16(32,2*count);u16(34,16);tag(36,'data');u32(40,n*count*2)
+  for(let c=0;c<count;c++)tracks[c].forEach((v,i)=>{
+    if (!Number.isFinite(v) || Math.abs(v)>1) throw Error('Invalid PCM')
+    d.setInt16(44+(i*count+c)*2,Math.round(v*32767),true)
+  })
+  return bytes
+}
+
+const $=k=>document.getElementById(k)
+let index=0,ctx,playing,reference,track
+const keys=['body','spark','air']
+const buttons=['全体','擦れ 1','擦れ 2','衝撃と余韻','最後の響き'].map((name,i)=>{
+ const b=document.createElement('button')
+ b.textContent=name;b.onclick=()=>{stop();index=i;draw()}
+ $('parts').append(b);return b
+})
+function draw(){
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)))
+ const g=$('wave').getContext('2d')
+ g.clearRect(0,0,1200,170)
+ for(let i=0;i<1200;i++){
+  const v=Math.max(...track.subarray(Math.floor(i*rate/200),Math.floor((i+1)*rate/200)).map(Math.abs))
+  const h=80*Math.sqrt(v)
+  g.fillStyle=i/200>=regions[index][0]&&i/200<regions[index][1]?'#70e5d5':'#375263'
+  g.fillRect(i,85-h,1,h*2+1)
+ }
+}
+function stop(){if(playing){playing.stop();playing.disconnect();playing=null}}
+function update(){
+ stop();track=render(Object.fromEntries(keys.map(k=>[k,+$(k).value])));draw()
+}
+keys.forEach(k=>$(k).onchange=update)
+$('reset').onclick=()=>{keys.forEach(k=>$(k).value=1);update()}
+function get(data,off=0){
+ const [l,r]=regions[index].map(v=>Math.round(v*rate)+Math.round(off*rate))
+ if(l<0||r>data.length)throw Error('比較範囲が音源外です。開始位置を確認してください。')
+ return data.slice(l,r)
+}
+function context(){return ctx??=new AudioContext({sampleRate:rate})}
+$('file').onchange=async()=>{
+ stop();$('original').disabled=$('both').disabled=true
+ $('file').disabled=true
+ try{
+  const b=await context().decodeAudioData(await $('file').files[0].arrayBuffer())
+  reference=new Float32Array(b.length)
+  for(let c=0;c<b.numberOfChannels;c++){
+   const x=b.getChannelData(c)
+   for(let i=0;i<x.length;i++)reference[i]+=x[i]/b.numberOfChannels
+  }
+  $('original').disabled=$('both').disabled=false
+  $('status').textContent='原音を読み込みました。全長 '+b.duration.toFixed(2)+' 秒'
+ }catch(e){$('status').textContent='音声を読み込めません。MP4対応ブラウザかWAVをお試しください。'}
+ finally{$('file').disabled=false}
+}
+async function play(mode){
+ try{
+  await context().resume();stop()
+  const y=get(track)
+  let clips=[y]
+  if(mode!=='play'){
+   const x=get(reference,+$('offset').value)
+   if(mode==='original')clips=[x]
+   else{
+    const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length)
+    const level=Math.min(rms(x),rms(y))
+    if(level<1e-7)throw Error('無音区間です。開始位置を調整してください。')
+    clips=[x,y].map(a=>{const k=level/rms(a);return a.map(v=>v*k)})
+   }
+  }
+  const gap=Math.round(.35*rate),n=y.length
+  const b=ctx.createBuffer(1,n*clips.length+gap*(clips.length-1),rate)
+  clips.forEach((x,j)=>b.getChannelData(0).set(x.map((v,i)=>.55*v*Math.min(1,i/80,(n-1-i)/100)),j*(n+gap)))
+  playing=ctx.createBufferSource();playing.buffer=b;playing.connect(ctx.destination);playing.start()
+  $('status').textContent=$(mode).textContent+'　/　'+buttons[index].textContent
+ }catch(e){$('status').textContent=e.message}
+}
+for(const k of ['play','original','both'])$(k).onclick=()=>play(k)
+$('stop').onclick=stop
+$('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([wav(get(track))],{type:'audio/wav'}))
+ a.download='Break-'+index+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+update()
+</script></html>
