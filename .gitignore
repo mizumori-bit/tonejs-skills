@@ -1,0 +1,4 @@
+node_modules/
+.personal/
+*.wav
+dist/
