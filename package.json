@@ -1,9 +1,10 @@
 {
   "name": "tonejs-skills",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "build:lab": "node build-lab.mjs",
     "start": "node preview.mjs",
     "test": "node --test test.mjs",
     "audit:audio": "node audit.mjs"

@@ -20,7 +20,7 @@ game.battle(true)       // 次の小節でリズムを追加
 const bytes = wav(bank.sounds.accept[0].getChannelData(0))
 ```
 
-新版の単発音は foley.mjs の designs と synth.mjs の render を使う。前版の単発音だけなら score.mjs の effect(Tone,'accept') を await し、戻り値の get() から AudioBuffer を得る。これはバス用のピーク調整前。書き出し前に measure で確認する。全体の prepare は 70–170 BPM に対応。Tone.Offline の呼び出しは直列にし、コールバック内で非同期の読み込みをしない。既存ゲームが既に音を鳴らす場合は別ページで事前に WAV を出力する選択肢もある。
+衝突・着地の単発音は contact.mjs の contact を使う。その他の新版の単発音は foley.mjs の designs と synth.mjs の render を使う。前版の単発音だけなら score.mjs の effect(Tone,'accept') を await し、戻り値の get() から AudioBuffer を得る。これはバス用のピーク調整前。書き出し前に measure で確認する。全体の prepare は 70–170 BPM に対応。Tone.Offline の呼び出しは直列にし、コールバック内で非同期の読み込みをしない。既存ゲームが既に音を鳴らす場合は別ページで事前に WAV を出力する選択肢もある。
 
 ## 再生と負荷
 

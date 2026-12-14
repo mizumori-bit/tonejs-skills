@@ -1,3 +1,4 @@
+import {contact,landingDefaults} from './contact.mjs'
 import {palette} from './palette.mjs'
 import {render} from './synth.mjs'
 
@@ -59,10 +60,16 @@ export function footsteps(ctx,floor) {
   return Array.from({length:4},(_,seed)=>toBuffer(ctx,render(preset(floor),{seed})))
 }
 export function foley(ctx, floor='step-stone') {
-  const out={step:footsteps(ctx,floor)}
+  const out={step:footsteps(ctx,floor),impact:contactBuffers(ctx),land:contactBuffers(ctx,landingDefaults)}
   for(const [k,s] of Object.entries(designs)){
-    const count=['dash','impact','piston'].includes(k)?4:1
+    if(k==='impact') continue // v0.2 reference stays available via designs.impact
+    const count=['dash','piston'].includes(k)?4:1
     out[k]=Array.from({length:count},(_,seed)=>toBuffer(ctx,render(s,{seed}),k==='focus'?.115:.23))
   }
   return out
+}
+
+export function contactBuffers(ctx,options={}) {
+  if(options.speed===0) throw RangeError('skip a stationary contact')
+  return Array.from({length:4},(_,seed)=>toBuffer(ctx,contact({...options,seed})))
 }

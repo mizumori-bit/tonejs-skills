@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact Lab · Tone.js Game Audio</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:980px;padding:4vh 4vw;background:#101b23;color:#edf5f7;font:16px/1.6 system-ui}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1{font-size:clamp(34px,5vw,55px);letter-spacing:-.05em;margin:0}h2{font-size:15px;margin:8px 0 10px}p{margin:8px 0;color:#b9c9d3}
+small,output,a{color:#79ead4}small{letter-spacing:.14em}button,select{background:#1f3544;color:inherit;font:inherit;border:1px solid #425b6b;border-radius:7px;padding:9px 14px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#85ecd5}button[aria-pressed=true],#play{background:#80e6cf;color:#0f2934;font-weight:700}
+section{border-top:1px solid #354a56;margin-top:18px;padding-top:12px}
+#controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(222px,1fr));gap:14px 30px}
+input{width:100%;accent-color:#80e6cf}canvas{display:block;width:100%;height:115px;background:#09131a;border-radius:7px;margin:12px 0}
+code,output{font:14px ui-monospace,monospace}code{white-space:pre-wrap;overflow-wrap:anywhere}#report{min-height:1.6em;color:#ffd496}
+</style>
+<header><div><small>TONE.JS GAME AUDIO　/　03</small><h1>Contact Lab</h1></div><button id="reset">初期値に戻す</button></header>
+<p>音量を下げてから、材質を押して試聴してください。スライダーで同じ物体の響き方を調整できます。</p>
+<section><h2>01　動作</h2><nav id="events"></nav><h2>02　材質</h2><nav id="surfaces"></nav></section>
+<section><div id="controls"></div></section>
+<section><div class="row"><b id="label"></b><output id="info"></output></div>
+<canvas width="1344" height="200" aria-label="合成した波形。横軸は現在の音の長さに合わせて表示"></canvas>
+<nav><button id="play">再生</button><button id="stop">停止</button><button id="ab">A / B 比較</button><button id="next">次の差分</button><button id="save">WAV保存</button></nav>
+<p id="report" aria-live="polite"></p>
+<p>A は v0.2 の衝突音、B は現在の設定。比較時だけRMSを揃えます。動作を変えると推奨値に戻ります。</p>
+<details><summary>ゲーム用の設定を表示</summary><code id="config"></code></details></section>
+<script>
+/* INJECT */
+const $=id=>document.getElementById(id)
+let params={...contactDefaults}, samples, context, playing
+function halt(){
+  if(playing) playing.stop()
+  playing=null
+  $('report').textContent=''
+}
+function preview(compare=false){
+  halt()
+  context??=new AudioContext()
+  context.resume().catch(e=>$('report').textContent=e.message)
+  if(compare){
+    playing=audition(context,render(previousImpact),samples)
+    $('report').textContent='A　v0.2 の衝突　→　B　'+$('label').textContent
+  }else{
+    const src=context.createBufferSource(), volume=context.createGain()
+    src.buffer=context.createBuffer(1,samples.length,44100)
+    src.buffer.getChannelData(0).set(samples)
+    volume.gain.value=.8
+    src.connect(volume);volume.connect(context.destination)
+    src.start()
+    src.onended=()=>{src.disconnect();volume.disconnect()}
+    playing={stop(){const t=context.currentTime;volume.gain.setTargetAtTime(0,t,.004);src.stop(t+.025)}}
+    $('report').textContent='試聴　'+$('label').textContent
+  }
+}
+function draw(){
+  const c=document.querySelector('canvas'),g=c.getContext('2d')
+  g.clearRect(0,0,c.width,c.height)
+  g.fillStyle='#36505b';g.fillRect(0,100,c.width,1)
+  g.fillStyle='#7fe6cf'
+  for(let i=0;i<c.width;i++){
+    let lo=0,hi=0
+    for(let j=Math.floor(i*samples.length/c.width);j<Math.floor((i+1)*samples.length/c.width);j++){
+      lo=Math.min(lo,samples[j]);hi=Math.max(hi,samples[j])
+    }
+    g.fillRect(i,100-hi*416,1,Math.max(1,(hi-lo)*416))
+  }
+}
+const sliders=[
+  ['size','大きさ',.5,3,.05,'×'],['speed','接触速度',.2,8,.1,' m/s'],
+  ['hardness','接触の硬さ',0,1,.01,''],['point','打点',.01,.99,.01,''],['damping','制振',0,1,.01,'']
+]
+function refresh(){
+  halt()
+  for(const [k,,,,,suffix] of sliders){
+    $(k).value=params[k]
+    $(k+'Out').textContent=params[k].toFixed(2)+suffix
+  }
+  for(const b of document.querySelectorAll('[data-key]'))
+    b.setAttribute('aria-pressed',String(params[b.dataset.key]===b.value))
+  samples=contact(params)
+  const plan=contactPlan(params)
+  $('label').textContent=surfaces[params.material].label+' · '+actions[params.action]+'　#'+(params.seed+1)
+  $('info').textContent=Math.round(plan.modes[0].freq)+' Hz　'+(samples.length/44100).toFixed(2)+' s　'+plan.contacts.length+' 回接触'
+  $('config').textContent='contactBuffers(ctx, '+JSON.stringify(params,null,2)+')  // 4差分を準備。表示のseedは試聴番号'
+  draw()
+}
+for(const [k,title,min,max,step] of sliders){
+  const label=document.createElement('label')
+  label.innerHTML='<span class="row">'+title+'<output id="'+k+'Out"></output></span>'
+  const s=document.createElement('input')
+  Object.assign(s,{id:k,type:'range',min,max,step})
+  s.oninput=()=>{params[k]=Number(s.value);refresh()}
+  s.onchange=()=>preview()
+  label.append(s);$('controls').append(label)
+}
+for(const [key,list,target] of [['material',surfaces,'surfaces'],['action',actions,'events']]){
+  for(const [value,item] of Object.entries(list)){
+    const b=document.createElement('button')
+    b.dataset.key=key;b.value=value;b.textContent=item.label??item
+    b.onclick=()=>{
+      if(key==='action')params={...(value==='land'?landingDefaults:contactDefaults),action:value}
+      else params.material=value
+      refresh();preview()
+    }
+    $(target).append(b)
+  }
+}
+$('play').onclick=()=>preview()
+$('stop').onclick=halt
+$('ab').onclick=()=>preview(true)
+$('next').onclick=()=>{params.seed=(params.seed+1)%4;refresh();preview()}
+$('reset').onclick=()=>{params={...contactDefaults};refresh()}
+$('save').onclick=()=>{
+  const a=document.createElement('a')
+  a.download=params.material+'-'+params.action+'-'+params.seed+'.wav'
+  a.href=URL.createObjectURL(new Blob([wav(samples)],{type:'audio/wav'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+refresh()
+</script></html>

@@ -4,7 +4,7 @@
 
 ## 新版の編集先
 
-assets/foley.mjs の designs と footsteps を先に読む。step は floor 指定を優先する。piston は始動・駆動・排気・終端の衝突を別の時刻で重ねた例。素材の役割、時間差、共鳴の長さを編集する。足元を変えるときは bank.sounds.step = footsteps(ctx,'step-metal') とし、移動フレームごとに再合成しない。step と impact の音程差分は4種。cues の先頭値は新版でも連打制限に使用する。
+assets/foley.mjs の foley を先に読む。impact と land は [物理音響](contact.md) を参照。designs.impact は v0.2 比較用。step は floor 指定を優先する。piston は始動・駆動・排気・終端の衝突を別の時刻で重ねた例。素材の役割、時間差、共鳴の長さを編集する。足元を変えるときは bank.sounds.step = footsteps(ctx,'step-metal') とし、移動フレームごとに再合成しない。step と impact の音程差分は4種。cues の先頭値は新版でも連打制限に使用する。
 
 ## 前版のレイヤーを組む
 

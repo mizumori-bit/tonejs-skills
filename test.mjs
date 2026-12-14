@@ -1,3 +1,5 @@
+import {contact,contactPlan,landingDefaults,actions,surfaces} from './skills/tonejs-game-audio/assets/contact.mjs'
+import {contactBuffers} from './skills/tonejs-game-audio/assets/foley.mjs'
 import {palette} from './skills/tonejs-game-audio/assets/palette.mjs'
 import {render} from './skills/tonejs-game-audio/assets/synth.mjs'
 import {floors,footsteps,designs} from './skills/tonejs-game-audio/assets/foley.mjs'
@@ -11,7 +13,7 @@ function assert(ok,msg) { if (!ok) throw Error(msg) }
 const events=[], sources=[]
 const ctx={
   currentTime:0, destination:{},
-  createGain(){return {connect(){},gain:{
+  createGain(){return {connect(){},disconnect(){},gain:{
     cancelScheduledValues(t){events.push(['cancel',t])},
     setValueAtTime(v,t){events.push(['set',v,t])},
     linearRampToValueAtTime(v,t){events.push(['fade',v,t])}
@@ -78,3 +80,35 @@ let xyz,axes
 ctx.listener={setPosition(...values){xyz=values},setOrientation(...values){axes=values}}
 cameraListener(ctx,camera)()
 assert(xyz.join()==='1,2,3' && axes.join()==='0,0,-1,0,1,0','camera')
+
+const reference=contact(),contactCopy=contact()
+assert(reference.every((v,i)=>v===contactCopy[i]),'fixed seed')
+assert(contactPlan({size:2}).modes[0].freq*2===contactPlan().modes[0].freq,'size scaling')
+assert(contactPlan({hardness:1}).duration<contactPlan({hardness:0}).duration,'force pulse')
+assert(contactPlan({damping:1}).modes[0].seconds<contactPlan({damping:0}).modes[0].seconds,'damping')
+assert(measure(contact({speed:1})).rms<measure(contact({speed:5})).rms,'impact speed')
+assert(measure(contact({speed:0})).peak===0,'stationary')
+assert(contactPlan({point:.5}).modes[1].weight<contactPlan({point:.25}).modes[1].weight,'strike node')
+const hops=contactPlan({material:'rubber',action:'bounce'}).contacts
+assert(hops.length>3 && hops.slice(2).every(({at,gain},i)=>
+  at-hops[i+1].at<hops[i+1].at-hops[i].at && gain<hops[i+1].gain),'rebound')
+for(const invalid of [{speed:NaN},{material:'toString'},{action:'unknown'},{size:0},{seed:-1},{point:2}]){
+  let failed=false
+  try{contact(invalid)}catch(e){failed=e instanceof RangeError}
+  assert(failed,'invalid contact')
+}
+for(const material of Object.keys(surfaces)) for(const action of Object.keys(actions)){
+  const options={...(action==='land'?landingDefaults:{}),material,action}
+  const buffers=contactBuffers(pcm,options)
+  check({music:bank.music,sounds:{hit:buffers}})
+  assert(buffers.length===4 && buffers[0].getChannelData(0).some((v,i)=>v!==buffers[1].getChannelData(0)[i]),'four takes')
+  for(const speed of [.2,8]){
+    const hit=contact({...options,speed,size:speed===8?3:.5,hardness:speed===8?1:0})
+    const m=measure(hit)
+    assert(m.first>=0 && m.peak<=.229 && m.seam<.0001,'bounds')
+  }
+}
+const spatialGame=createGame(ctx,{...bank,sounds:{land:contactBuffers(pcm,landingDefaults)}})
+assert(!spatialGame.se('land',pos,0) && spatialGame.se('land',pos,.5),'physical trigger')
+sources.at(-1).onended()
+spatialGame.dispose()

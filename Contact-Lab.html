@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact Lab · Tone.js Game Audio</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:980px;padding:4vh 4vw;background:#101b23;color:#edf5f7;font:16px/1.6 system-ui}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1{font-size:clamp(34px,5vw,55px);letter-spacing:-.05em;margin:0}h2{font-size:15px;margin:8px 0 10px}p{margin:8px 0;color:#b9c9d3}
+small,output,a{color:#79ead4}small{letter-spacing:.14em}button,select{background:#1f3544;color:inherit;font:inherit;border:1px solid #425b6b;border-radius:7px;padding:9px 14px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#85ecd5}button[aria-pressed=true],#play{background:#80e6cf;color:#0f2934;font-weight:700}
+section{border-top:1px solid #354a56;margin-top:18px;padding-top:12px}
+#controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(222px,1fr));gap:14px 30px}
+input{width:100%;accent-color:#80e6cf}canvas{display:block;width:100%;height:115px;background:#09131a;border-radius:7px;margin:12px 0}
+code,output{font:14px ui-monospace,monospace}code{white-space:pre-wrap;overflow-wrap:anywhere}#report{min-height:1.6em;color:#ffd496}
+</style>
+<header><div><small>TONE.JS GAME AUDIO　/　03</small><h1>Contact Lab</h1></div><button id="reset">初期値に戻す</button></header>
+<p>音量を下げてから、材質を押して試聴してください。スライダーで同じ物体の響き方を調整できます。</p>
+<section><h2>01　動作</h2><nav id="events"></nav><h2>02　材質</h2><nav id="surfaces"></nav></section>
+<section><div id="controls"></div></section>
+<section><div class="row"><b id="label"></b><output id="info"></output></div>
+<canvas width="1344" height="200" aria-label="合成した波形。横軸は現在の音の長さに合わせて表示"></canvas>
+<nav><button id="play">再生</button><button id="stop">停止</button><button id="ab">A / B 比較</button><button id="next">次の差分</button><button id="save">WAV保存</button></nav>
+<p id="report" aria-live="polite"></p>
+<p>A は v0.2 の衝突音、B は現在の設定。比較時だけRMSを揃えます。動作を変えると推奨値に戻ります。</p>
+<details><summary>ゲーム用の設定を表示</summary><code id="config"></code></details></section>
+<script>
+/* Port of plinkfx src/core/synth.ts to ES modules (type annotations removed).
+MIT License
+
+Copyright (c) 2026 Maximilian Feix
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The sounds (sound definitions and rendered audio) are CC0 1.0, see LICENSE-SOUNDS.
+
+*/
+
+
+const TAU = Math.PI * 2;
+// Inharmonic ratios of the six square oscillators in a TR-808 cymbal.
+const METAL = [1, 1.483, 1.8, 2.546, 2.63, 3.897];
+
+/** Small, fast, deterministic PRNG (mulberry32). Returns floats in [0, 1). */
+const rng = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+// PolyBLEP residual: removes most of the aliasing from hard edges.
+const blep = (t, dt) =>
+  t < dt ? ((t /= dt), t + t - t * t - 1) : t > 1 - dt ? ((t = (t - 1) / dt), t * t + t + t + 1) : 0;
+
+// Zero-delay-feedback state variable filter (Simper). mode 0 = low, 1 = band, 2 = high.
+const svf = (sr, q, mode) => {
+  let s1 = 0,
+    s2 = 0;
+  const k = 1 / q;
+  return (x, fc) => {
+    const g = Math.tan((Math.PI * Math.min(Math.max(fc, 10), sr * 0.45)) / sr);
+    const a1 = 1 / (1 + g * (g + k)),
+      a2 = g * a1,
+      v3 = x - s2,
+      v1 = a1 * s1 + a2 * v3,
+      v2 = s2 + a2 * s1 + g * a2 * v3;
+    s1 = 2 * v1 - s1;
+    s2 = 2 * v2 - s2;
+    return mode ? (mode < 2 ? k * v1 : x - k * v1 - v2) : v2;
+  };
+};
+
+const layer = (L, out, sr, pitch, stretch, noise, fv = 1, gv = 1) => {
+  const wave = L.wave || "sine",
+    f0 = (L.freq || 440) * pitch,
+    a = Math.max(L.a ?? 0.002, 0.001),
+    h = L.h || 0,
+    d = (L.d ?? 0.2) * stretch,
+    len = a + h + d,
+    sweep = L.sweep || len,
+    curve = L.curve || 1,
+    shape = L.shape || 2,
+    duty = L.duty || 0.5,
+    arpRate = L.arpRate || 0.06,
+    gain = (L.gain ?? 1) * gv,
+    drive = L.drive || 0,
+    fm = L.fm,
+    start = Math.round((L.at || 0) * sr),
+    n = Math.min(Math.round(len * sr), out.length - start),
+    q = L.q || 0.707,
+    filters = [];
+  // lp, bp, hp in that order; the index is the svf mode.
+  (["lp", "bp", "hp"]).forEach((k, m) => L[k] && filters.push([svf(sr, q, m), L[k] * fv, (L[`${k}To`] || L[k]) * fv]));
+  let phase = 0,
+    mod = 0,
+    held = 0,
+    b0 = 0,
+    b1 = 0,
+    b2 = 0,
+    br = 0;
+  // Modal wave: free-bar ratios by default (wood, metal bars); up to 8 modes.
+  const ph = [...METAL, 0, 0].map(() => noise()),
+    MR = (L.modes || [1, 2.756, 5.404, 8.933]).slice(0, 8),
+    // Karplus-Strong delay line for "pluck"; formant band-passes for vowel-like "voice" layers.
+    ks = wave == "pluck" ? new Float32Array(n + 1) : ph,
+    fmt = (L.formant || []).map((F) => [svf(sr, 8, 1), F * fv]);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    let f = f0;
+    if (L.to) {
+      let p = Math.min(t / sweep, 1);
+      if (curve != 1) p = 1 - (1 - p) ** curve;
+      f *= (L.to / (L.freq || 440)) ** p;
+    }
+    if (L.arp) {
+      const k = Math.floor(t / arpRate);
+      f *= 2 ** (L.arp[L.loop ? k % L.arp.length : Math.min(k, L.arp.length - 1)] / 12);
+    }
+    if (L.vib) f *= 2 ** ((L.vib[1] * Math.sin(TAU * L.vib[0] * t)) / 12);
+    const dt = f / sr;
+    let p = phase;
+    if (fm) {
+      p += (fm[1] * Math.exp(-t / (fm[2] || 9)) * Math.sin(TAU * mod)) / TAU;
+      mod = (mod + dt * fm[0]) % 1;
+      p -= Math.floor(p);
+    }
+    let s;
+    const w = noise() * 2 - 1;
+    switch (wave) {
+      case "triangle":
+        s = 1 - 4 * Math.abs(((p + 0.25) % 1) - 0.5);
+        break;
+      case "saw":
+        s = 2 * p - 1 - blep(p, dt);
+        break;
+      case "square":
+        s = (p < duty ? 1 : -1) + blep(p, dt) - blep((p + 1 - duty) % 1, dt);
+        break;
+      case "pluck": {
+        // A noise burst fed through a damped delay one period long: a plucked string.
+        const k = i - sr / f,
+          j = k | 0,
+          fr = k - j;
+        s = j < 1 ? w : (L.blend ?? 0.5) * ((1 - fr) * (ks[j] + ks[j - 1]) + fr * (ks[j + 1] + ks[j])) * (L.damp ?? 0.998);
+        ks[i] = s;
+        break;
+      }
+      case "noise":
+        s = w;
+        break;
+      case "pink":
+        b0 = 0.99765 * b0 + w * 0.099046;
+        b1 = 0.963 * b1 + w * 0.2965164;
+        b2 = 0.57 * b2 + w * 1.0526913;
+        s = (b0 + b1 + b2 + w * 0.1848) * 0.25;
+        break;
+      case "brown":
+        br = (br + 0.02 * w) / 1.02;
+        s = br * 3.5;
+        break;
+      case "crunch":
+        if (phase + dt >= 1 || !i) held = w;
+        s = held;
+        break;
+      case "modal":
+        s = 0;
+        for (let j = 0; j < MR.length; j++) {
+          ph[j] = (ph[j] + dt * MR[j]) % 1;
+          s += Math.sin(TAU * ph[j]) * Math.exp((-t * MR[j] * 4) / d) / (j + 1);
+        }
+        break;
+      case "metal":
+        s = 0;
+        for (let j = 0; j < 6; j++) {
+          ph[j] = (ph[j] + dt * METAL[j]) % 1;
+          // Band-limited (PolyBLEP) squares: naive ones fold back into fizzy, inharmonic hash.
+          s += (ph[j] < 0.5 ? 1 : -1) + blep(ph[j], dt * METAL[j]) - blep((ph[j] + 0.5) % 1, dt * METAL[j]);
+        }
+        s /= 6;
+        break;
+      default:
+        s = Math.sin(TAU * p);
+    }
+    phase = (phase + dt) % 1;
+    const u = i / n;
+    // Key tracking: filters follow the pitch (lasers darken as they fall; noise can sweep).
+    const kt = L.kt ? (f / f0) ** L.kt : 1;
+    for (const [fn, from, to] of filters) s = fn(s, from * (to / from) ** u * kt);
+    if (fmt.length) {
+      let v = 0;
+      for (const [fn, F] of fmt) v += fn(s, F * kt);
+      s = v;
+    }
+    // shape > 0: (1-u)^shape. shape < 0: exponential decay (fast drop, long natural tail).
+    const e = t < a ? t / a : t < a + h ? 1 : shape < 0 ? (Math.exp((shape * (t - a - h)) / d) - Math.exp(shape)) / (1 - Math.exp(shape)) : (1 - (t - a - h) / d) ** shape;
+    s *= e;
+    if (drive) s = Math.tanh(s * (1 + drive)) / Math.tanh(1 + drive);
+    out[start + i] += s * gain;
+  }
+};
+
+/**
+ * Render a sound to mono samples. Pure and deterministic: the same sound,
+ * seed and sample rate always give the same samples, in Node and in the browser.
+ */
+function render(sound, opts = {}) {
+  const sr = opts.sampleRate || 44100,
+    seed = opts.seed || 0,
+    r = rng(seed * 7919 + 17),
+    pitch = seed ? 2 ** (((r() * 2 - 1) * (sound.vary ?? 0.4)) / 12) : 1,
+    stretch = (L) => (seed && L.d ? 1 + (r() * 2 - 1) * 0.07 : 1),
+    vf = sound.varyF ?? 0;
+  const layers = sound.layers.map((L) => [L, stretch(L), seed ? pitch * 2 ** (((r() * 2 - 1) * vf) / 12) : 1, seed ? 10 ** (((r() * 2 - 1) * (sound.varyG ?? 0)) / 20) : 1]);
+  let end = 0;
+  for (const [L, s] of layers) end = Math.max(end, (L.at || 0) + Math.max(L.a ?? 0.002, 0.001) + (L.h || 0) + (L.d ?? 0.2) * s);
+  const echo = sound.echo,
+    verb = sound.verb;
+  const tail = (echo ? Math.min(echo[0] * Math.ceil(Math.log(0.001) / Math.log(echo[1] || 0.01)), 1.5) : 0) + (verb ? 0.2 + verb[0] * 1.8 : 0);
+  let x = new Float32Array(Math.ceil((end + tail) * sr) + 1);
+  layers.forEach(([L, s, fv, gv], i) => layer(L, x, sr, pitch, s, rng(seed * 1009 + i * 31 + 7), fv, gv));
+
+  if (sound.rate || sound.bits) {
+    const hold = sound.rate ? sr / sound.rate : 1,
+      q = sound.bits ? 2 ** (sound.bits - 1) : 0;
+    let c = 0,
+      v = 0;
+    for (let i = 0; i < x.length; i++) {
+      if (++c >= hold || !i) (c -= hold > 1 ? hold : c), (v = x[i]);
+      x[i] = q ? Math.round(v * q) / q : v;
+    }
+  }
+  if (echo) {
+    const D = Math.round(echo[0] * sr),
+      w = new Float32Array(x.length);
+    let lp = 0;
+    for (let i = D; i < x.length; i++) {
+      lp += 0.5 * (x[i - D] + echo[1] * w[i - D] - lp);
+      w[i] = lp;
+    }
+    for (let i = 0; i < x.length; i++) x[i] += w[i] * echo[2];
+  }
+  if (verb) {
+    // Freeverb-style: four damped combs in parallel, two allpasses in series.
+    const k = sr / 44100,
+      fb = 0.7 + verb[0] * 0.28,
+      wet = new Float32Array(x.length);
+    for (const len of [1116, 1188, 1277, 1356]) {
+      const L = Math.round(len * k),
+        buf = new Float32Array(L);
+      let j = 0,
+        damp = 0;
+      for (let i = 0; i < x.length; i++) {
+        const y = buf[j];
+        damp += 0.6 * (y - damp);
+        buf[j] = x[i] + damp * fb;
+        wet[i] += y / 4;
+        j = (j + 1) % L;
+      }
+    }
+    for (const len of [556, 441]) {
+      const L = Math.round(len * k),
+        buf = new Float32Array(L);
+      let j = 0;
+      for (let i = 0; i < x.length; i++) {
+        const y = buf[j],
+          v = wet[i];
+        buf[j] = v + y * 0.5;
+        wet[i] = y - v;
+        j = (j + 1) % L;
+      }
+    }
+    for (let i = 0; i < x.length; i++) x[i] += wet[i] * verb[1];
+  }
+
+  // DC blocker (20 Hz), output gain, trim the silent tail, fade the edges.
+  const R = 1 - (TAU * 20) / sr,
+    g = sound.gain ?? 1;
+  let px = 0,
+    py = 0,
+    last = 0;
+  for (let i = 0; i < x.length; i++) {
+    py = x[i] - px + R * py;
+    px = x[i];
+    x[i] = py * g;
+    if (Math.abs(x[i]) > 3e-4) last = i;
+  }
+  if (sound.limit) {
+    // Look-ahead peak limiter (1.5 ms attack, 50 ms release, ceiling -1.5 dBFS): lets short,
+    // spiky sounds reach their loudness without clipping.
+    const gl = new Float32Array(x.length),
+      A = sr * 0.0015,
+      Rl = sr * 0.05;
+    for (let i = x.length; i--; ) gl[i] = Math.min(0.84 / Math.max(Math.abs(x[i]), 1e-9), 1, i + 1 < x.length ? gl[i + 1] + 1 / A : 1);
+    for (let i = 0; i < x.length; i++) x[i] *= gl[i] = Math.min(gl[i], i ? gl[i - 1] + 1 / Rl : 1);
+  }
+  if (sound.loop) {
+    // Seamless loop of length L: crossfade the 0.25 s after it into its start, so sample L-1
+    // runs on into sample 0; the attack is faded out under that and the release past it is cut.
+    const X = Math.round(sr / 4),
+      L = Math.round(end * sr) - 2 * X;
+    for (let i = 0; i < X; i++) x[i] = x[i] * (i / X) ** 0.75 + x[i + L] * (1 - i / X) ** 0.75;
+    return x.slice(0, L);
+  }
+  x = x.slice(0, last + 1);
+  const fade = Math.min(Math.round(sr * 0.005), x.length);
+  for (let i = 0; i < fade; i++) x[x.length - 1 - i] *= i / fade;
+  return x;
+}
+
+// Game-scale modal synthesis. Artist-tuned archetypes, not measured material constants.
+
+const SR=44100
+const surfaces={
+  steel:{label:'鋼板',hz:273,t60:1.42,loss:.13,grit:.23,ratios:[1,1.462,2.137,2.541,3.24,4.73,5.91,7.63,10.52,13.21,17.4]},
+  wood:{label:'木箱',hz:198,t60:.31,loss:.37,grit:.45,ratios:[1,1.87,2.76,4.14,5.39,8.9,12.8]},
+  stone:{label:'石床',hz:336,t60:.215,loss:.29,grit:.84,ratios:[1,1.38,1.91,3.58,4.62,6.34,9.45,11.6]},
+  glass:{label:'ガラス',hz:831,t60:1.83,loss:.095,grit:.09,ratios:[1,1.006,2.32,2.344,4.08,6.41,8.86,11.52]},
+  rubber:{label:'ゴム',hz:122,t60:.155,loss:.72,grit:.16,ratios:[1,1.75,2.49,4.1]}
+}
+const actions={hit:'衝突',bounce:'跳ね返り',land:'大型機の着地'}
+const contactDefaults={material:'steel',action:'hit',size:1,speed:3,hardness:.78,damping:.2,point:.29,seed:0}
+const landingDefaults={...contactDefaults,action:'land',material:'stone',size:2.1,speed:5,hardness:.68}
+const clamp01=v=>Math.max(0,Math.min(1,v))
+function validated(input){
+  const o={...contactDefaults,...input}
+  if(!Object.hasOwn(surfaces,o.material)||!Object.hasOwn(actions,o.action)) throw RangeError('material or action')
+  for(const [key,lo,hi] of [['size',.5,3],['speed',0,8],['hardness',0,1],['damping',0,1],['point',.01,.99],['seed',0,65535]]){
+    if(!Number.isFinite(o[key])||o[key]<lo||o[key]>hi) throw RangeError(key)
+  }
+  if(!Number.isInteger(o.seed)) throw RangeError('seed')
+  return o
+}
+
+function contactPlan(input={}) {
+  const o=validated(input), m=surfaces[o.material], random=rng(1987+o.seed)
+  const {size,speed,point,hardness}=o
+  const base=m.hz/size
+  const atPoint=clamp01(point+(o.seed?(random()-.5)*.046:0))
+  const duration=(.000135+.00265*(1-hardness)**2)*Math.sqrt(size)/(1+.065*speed)
+  const modes=m.ratios.map((r,j)=>({
+    freq:base*r,
+    seconds:m.t60*Math.sqrt(size)/((1+m.loss*(r-1))*(1+5*o.damping**2)),
+    weight:(.09+.91*Math.abs(Math.sin(Math.PI*(j+1)*atPoint)))/r**.53
+  })).filter(v=>v.freq<SR*.43)
+  const contacts=[{at:0,gain:1}]
+  if(o.action==='bounce'){
+    const restitution={steel:.57,stone:.43,wood:.49,glass:.52,rubber:.73}[o.material]
+    let v=speed,at=0
+    for(let i=0;i<7;i++){
+      v*=restitution
+      if(v<.16) break
+      at+=2*v/9.81
+      contacts.push({at,gain:(v/speed)**.92})
+    }
+  }
+  return {o,modes,duration,contacts}
+}
+
+// Excite each damped mode with a unit-area half sine. The recurrence keeps
+// the bandwidth effect of contact time, without a long convolution.
+function excite(dst,start,mode,width,amount) {
+  const n=Math.max(3,Math.round(width*SR))
+  const w=2*Math.PI*mode.freq/SR
+  const r=Math.exp(-Math.log(1000)/(SR*mode.seconds))
+  const a=2*r*Math.cos(w), b=r*r
+  const g=amount*mode.weight*Math.sin(w)*Math.tan(Math.PI/(2*n))
+  const len=Math.min(dst.length-start,Math.ceil(mode.seconds*SR)+n)
+  let y1=0,y2=0
+  for(let i=0;i<len;i++){
+    const y=a*y1-b*y2+(i<n?g*Math.sin(Math.PI*i/n):0)
+    dst[start+i]+=y*Math.min(1,(len-1-i)/96)
+    y2=y1
+    y1=y
+  }
+}
+
+function mechanisms(size,speed,random) {
+  const k=Math.sqrt(size), t=.027*k, level=.64+speed*.063
+  // The second foot pad, frame strain, suspension, pressure release and return stop.
+  const layers=[
+    {wave:'noise',at:.008,bp:1780,bpTo:530,d:.084,drive:1,gain:.53},
+    {wave:'modal',at:.009,freq:320/k,modes:[1,1.69,2.77,4.18,6.44],d:.65,gain:.47},
+    {freq:125/k,to:54/k,sweep:.16,at:.016,a:.013,d:.64,shape:-4,drive:1.28,gain:.88},
+    {wave:'brown',at:t,a:.022,lp:480,lpTo:109,h:.044,d:.48,drive:1.7,gain:1.19},
+    {wave:'saw',at:t+.014,freq:255/k,to:61/k,lp:810,lpTo:210,a:.018,d:.24,drive:1.35,gain:.29},
+    {wave:'pink',at:t+.053,bp:4150,bpTo:750,q:1.21,a:.031,h:.039,d:.52,gain:.78},
+    {wave:'noise',at:t+.065,bp:6300,bpTo:2800,a:.024,d:.29,gain:.18},
+    {wave:'modal',at:t+.164,freq:427/k,modes:[1,1.6,2.45,3.99],d:.28,gain:.32},
+    {wave:'pink',at:t+.163,lp:1300,d:.083,drive:1.4,gain:.69},
+    {wave:'saw',at:t+.18,freq:91,to:196,lp:460,a:.03,d:.23,gain:.13}
+  ]
+  for(let j=0;j<7;j++) layers.push({wave:'modal',freq:520+random()*1860,
+    at:.16+random()*.32,d:.052+.11*random(),gain:.018+.067*random()})
+  return {layers,verb:[.35,.13],gain:level}
+}
+
+function contact(input={}) {
+  const {o,modes,duration,contacts}=contactPlan(input)
+  const {size,speed,material,action,hardness,seed}=o
+  if(!speed) return new Float32Array(441)
+  const m=surfaces[material], random=rng(925+seed)
+  const tail=Math.max(.32,modes[0].seconds+.02,action==='land'?1.58:0)
+  const x=new Float32Array(Math.ceil((contacts.at(-1).at+tail)*SR))
+  function add(y,start,level){
+    for(let i=0;i<y.length && i+start<x.length;i++) x[start+i]+=y[i]*level
+  }
+  for(const [i,{at,gain}] of contacts.entries()){
+    const start=Math.round(at*SR)
+    const body=action==='land'?.53:material==='steel'?.75:1
+    for(const mode of modes) excite(x,start,mode,duration/gain**.17,gain*body*.48)
+    const y=render({layers:[
+      {wave:'pink',lp:530+hardness*4800,lpTo:290,d:.024+.018*size,a:.001,shape:-5,drive:.85,gain:.56},
+      {wave:'noise',bp:530+hardness*2640,bpTo:540,d:.036,shape:-5,gain:m.grit},
+      {wave:'brown',lp:220,d:.142*size,drive:.63,gain:.46},
+      {freq:147/Math.sqrt(size),to:61/Math.sqrt(size),d:.152*size,sweep:.093,shape:-4,gain:.27}
+    ]},{seed:seed+13*i})
+    add(y,start,gain)
+    // Local surface detail follows each hit, not the global reverb.
+    const colour=hardness*gain
+    if(material==='steel'){
+      const fizz=render({layers:[
+        {wave:'metal',freq:590/Math.sqrt(size),hp:1600,d:.087,gain:.4},
+        {wave:'noise',bp:831,bpTo:217,d:.12,drive:1.3,gain:.75},
+        {wave:'modal',freq:411/size,at:.018,modes:[1,1.89,3.2,5.07],d:.37,gain:.22}
+      ]},{seed:seed+7*i})
+      add(fizz,start,colour)
+    }
+    if(material==='stone'||material==='wood'){
+      const stone=material==='stone'
+      const layers=Array.from({length:stone?7:3},(_,j)=>({
+        wave:stone?'noise':'pink',bp:(stone?1600:440)+random()*(stone?2700:760),
+        at:.003+j*.008*random(),d:.02+random()*.042,a:.001,gain:stone?.22:.38
+      }))
+      add(render({layers},{seed:seed+i}),start,colour)
+    }
+  }
+  if(action==='land') add(render(mechanisms(size,speed,random),{seed}),0,1)
+  // Preserve speed dynamics; do not peak-normalize each hit.
+  const drive=(action==='land'?.91:1.32)*(speed/4)**.79
+  for(let i=0;i<x.length;i++) x[i]=.228*Math.tanh(x[i]*drive)*Math.min(1,i/12,(x.length-1-i)/220)
+  return x
+}
+
+function measure(x) {
+  if(!x.length) throw Error('empty')
+  let peak=0, energy=0, first=-1, last=-1
+  for(let i=0;i<x.length;i++) {
+    const v=Math.abs(x[i])
+    if(!Number.isFinite(v)) throw Error('non-finite sample')
+    if(v>.001) { if(first<0) first=i;last=i }
+    peak=Math.max(peak,v)
+    energy+=v*v
+  }
+  return {peak,rms:Math.sqrt(energy/x.length),first,last,seam:Math.abs(x[0]-x.at(-1))}
+}
+
+function check(bank) {
+  const rows={}
+  const frames=bank.music.bed.length
+  for (const [key,list] of Object.entries({...bank.sounds,...Object.fromEntries(
+    Object.entries(bank.music).map(([k,b])=>[k,[b]]))})) {
+    list.forEach((b,i)=>{
+      const m=measure(b.getChannelData(0))
+      const music=Object.hasOwn(bank.music,key)
+      if (b.sampleRate!==44100 || b.numberOfChannels!==1 || m.first<0 ||
+          m.peak>(music?.24001:.23001) || m.seam>.002 ||
+          (music && b.length!==frames)) throw Error('Audio QA failed '+key+' '+i)
+      rows[key+'-'+i]=m
+    })
+  }
+  return rows
+}
+
+// PCM16 mono, uncompressed, no normalization.
+function wav(x,rate=44100) {
+  const bytes=new Uint8Array(44+x.length*2), d=new DataView(bytes.buffer)
+  const tag=(offset,s)=>[...s].forEach((c,i)=>d.setUint8(offset+i,c.charCodeAt(0)))
+  const u32=(p,v)=>d.setUint32(p,v,true), u16=(p,v)=>d.setUint16(p,v,true)
+  tag(0,'RIFF');u32(4,bytes.length-8);tag(8,'WAVE');tag(12,'fmt ')
+  u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2)
+  u16(32,2);u16(34,16);tag(36,'data');u32(40,x.length*2)
+  x.forEach((v,i)=>{
+    if (!Number.isFinite(v) || Math.abs(v)>1) throw Error('Invalid PCM')
+    d.setInt16(44+i*2,Math.round(v*32767),true)
+  })
+  return bytes
+}
+
+
+
+function mix(bank,mode='battle'){
+  const {bed,signal,drive}=bank.music
+  const x=bed.getChannelData(0),y=signal.getChannelData(0),z=drive.getChannelData(0)
+  return x.map((v,i)=>.48*.78*(v+y[i]+(mode==='battle'?z[i]:0)))
+}
+
+// Equal energy in the same time window. Keep a common peak margin.
+// Short sounds are zero-padded; A and B share the same loop period.
+function matched(a,b){
+  const n=Math.max(a.length,b.length)
+  const pair=[a,b].map(x=>{
+    const y=new Float32Array(n)
+    y.set(x)
+    const {peak,rms}=measure(y)
+    if(!rms) throw Error('Silent reference')
+    return {y,peak,rms}
+  })
+  const target=Math.min(.038,...pair.map(p=>.42*p.rms/p.peak))
+  return pair.map(p=>p.y.map(v=>v*target/p.rms))
+}
+
+function audition(ctx,a,b,loop=false) {
+  const pair=matched(a,b)
+  const at=ctx.currentTime+.04
+  const tracks=pair.map((x,i)=>{
+    const src=ctx.createBufferSource(), g=ctx.createGain()
+    src.buffer=ctx.createBuffer(1,x.length,44100)
+    src.buffer.getChannelData(0).set(x)
+    src.loop=loop
+    src.connect(g)
+    g.connect(ctx.destination)
+    g.gain.value=loop?1-i:.8
+    src.onended=()=>{src.disconnect();g.disconnect()}
+    src.start(at+(loop?0:i*(x.length/44100+.36)))
+    return {src,g}
+  })
+  return {
+    switchTo(index){
+      if(loop) tracks.forEach(({g},i)=>g.gain.setTargetAtTime(i===index?1:0,ctx.currentTime,.009))
+    },
+    stop(){
+      const t=ctx.currentTime
+      for(const {src,g} of tracks){
+        g.gain.cancelScheduledValues(t)
+        g.gain.setTargetAtTime(0,t,.006)
+        src.stop(t+.04)
+      }
+    }
+  }
+}
+
+const previousImpact={"vary":0.65,"varyF":1.3,"varyG":1.6,"verb":[0.26,0.19],"layers":[{"wave":"noise","bp":3000,"q":1,"a":0.001,"d":0.015,"shape":-5,"gain":0.92},{"wave":"sine","freq":149,"to":43,"d":0.46,"gain":0.84,"at":0.003,"a":0.003,"sweep":0.2024,"shape":-5},{"wave":"noise","bp":1050,"bpTo":310,"q":0.72,"a":0.001,"d":0.13,"drive":1.05,"gain":0.81},{"wave":"metal","freq":414,"hp":2400,"at":0.012,"d":0.098,"gain":0.43},{"wave":"modal","freq":327,"modes":[1,2.756,5.404,8.933],"a":0.001,"d":0.83,"shape":-3,"gain":0.32},{"wave":"brown","lp":740,"lpTo":130,"a":0.003,"d":0.39,"drive":2,"gain":0.83},{"wave":"modal","modes":[1,1.51,2.37,3.84,5.2],"freq":487,"d":0.35,"gain":0.15,"at":0.042,"a":0.0015,"shape":-3},{"wave":"modal","modes":[1,1.51,2.37,3.84,5.2],"freq":810,"d":0.23,"gain":0.12,"at":0.094,"a":0.0015,"shape":-3}]};
+const $=id=>document.getElementById(id)
+let params={...contactDefaults}, samples, context, playing
+function halt(){
+  if(playing) playing.stop()
+  playing=null
+  $('report').textContent=''
+}
+function preview(compare=false){
+  halt()
+  context??=new AudioContext()
+  context.resume().catch(e=>$('report').textContent=e.message)
+  if(compare){
+    playing=audition(context,render(previousImpact),samples)
+    $('report').textContent='A　v0.2 の衝突　→　B　'+$('label').textContent
+  }else{
+    const src=context.createBufferSource(), volume=context.createGain()
+    src.buffer=context.createBuffer(1,samples.length,44100)
+    src.buffer.getChannelData(0).set(samples)
+    volume.gain.value=.8
+    src.connect(volume);volume.connect(context.destination)
+    src.start()
+    src.onended=()=>{src.disconnect();volume.disconnect()}
+    playing={stop(){const t=context.currentTime;volume.gain.setTargetAtTime(0,t,.004);src.stop(t+.025)}}
+    $('report').textContent='試聴　'+$('label').textContent
+  }
+}
+function draw(){
+  const c=document.querySelector('canvas'),g=c.getContext('2d')
+  g.clearRect(0,0,c.width,c.height)
+  g.fillStyle='#36505b';g.fillRect(0,100,c.width,1)
+  g.fillStyle='#7fe6cf'
+  for(let i=0;i<c.width;i++){
+    let lo=0,hi=0
+    for(let j=Math.floor(i*samples.length/c.width);j<Math.floor((i+1)*samples.length/c.width);j++){
+      lo=Math.min(lo,samples[j]);hi=Math.max(hi,samples[j])
+    }
+    g.fillRect(i,100-hi*416,1,Math.max(1,(hi-lo)*416))
+  }
+}
+const sliders=[
+  ['size','大きさ',.5,3,.05,'×'],['speed','接触速度',.2,8,.1,' m/s'],
+  ['hardness','接触の硬さ',0,1,.01,''],['point','打点',.01,.99,.01,''],['damping','制振',0,1,.01,'']
+]
+function refresh(){
+  halt()
+  for(const [k,,,,,suffix] of sliders){
+    $(k).value=params[k]
+    $(k+'Out').textContent=params[k].toFixed(2)+suffix
+  }
+  for(const b of document.querySelectorAll('[data-key]'))
+    b.setAttribute('aria-pressed',String(params[b.dataset.key]===b.value))
+  samples=contact(params)
+  const plan=contactPlan(params)
+  $('label').textContent=surfaces[params.material].label+' · '+actions[params.action]+'　#'+(params.seed+1)
+  $('info').textContent=Math.round(plan.modes[0].freq)+' Hz　'+(samples.length/44100).toFixed(2)+' s　'+plan.contacts.length+' 回接触'
+  $('config').textContent='contactBuffers(ctx, '+JSON.stringify(params,null,2)+')  // 4差分を準備。表示のseedは試聴番号'
+  draw()
+}
+for(const [k,title,min,max,step] of sliders){
+  const label=document.createElement('label')
+  label.innerHTML='<span class="row">'+title+'<output id="'+k+'Out"></output></span>'
+  const s=document.createElement('input')
+  Object.assign(s,{id:k,type:'range',min,max,step})
+  s.oninput=()=>{params[k]=Number(s.value);refresh()}
+  s.onchange=()=>preview()
+  label.append(s);$('controls').append(label)
+}
+for(const [key,list,target] of [['material',surfaces,'surfaces'],['action',actions,'events']]){
+  for(const [value,item] of Object.entries(list)){
+    const b=document.createElement('button')
+    b.dataset.key=key;b.value=value;b.textContent=item.label??item
+    b.onclick=()=>{
+      if(key==='action')params={...(value==='land'?landingDefaults:contactDefaults),action:value}
+      else params.material=value
+      refresh();preview()
+    }
+    $(target).append(b)
+  }
+}
+$('play').onclick=()=>preview()
+$('stop').onclick=halt
+$('ab').onclick=()=>preview(true)
+$('next').onclick=()=>{params.seed=(params.seed+1)%4;refresh();preview()}
+$('reset').onclick=()=>{params={...contactDefaults};refresh()}
+$('save').onclick=()=>{
+  const a=document.createElement('a')
+  a.download=params.material+'-'+params.action+'-'+params.seed+'.wav'
+  a.href=URL.createObjectURL(new Blob([wav(samples)],{type:'audio/wav'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+refresh()
+</script></html>

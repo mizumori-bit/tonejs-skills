@@ -12,16 +12,16 @@ button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.
 label{display:inline-block;color:#a1bac9;margin-right:10px}select{max-width:95%}
 output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{margin:8px 0}
 </style>
-<small>GAME AUDIO　/　02</small>
+<small>GAME AUDIO　/　03</small>
 <h1>Glass Harbor</h1>
-<p>まずは「衝突」と「足音」を比較。曲は再生位置を保ったまま切り替えられます。</p>
+<p><a style="color:#7ae5cd" href="/Contact-Lab.html">材質・跳ね返り・大型機の着地を試す →</a>　音源の準備は不要です。</p>
 <button id="go">音源を準備</button><button id="stop">全停止</button>
 <output aria-live="polite">音量を下げてから開始してください</output>
 <main hidden>
-<section><h2>01　前版と聴き比べる</h2>
+<section><h2>01　初版と聴き比べる</h2>
 <select id="clip" aria-label="比較する音"></select>
 <button id="pair">比較再生</button>
-<button id="A" disabled>A　前版</button><button id="B" disabled>B　新版</button>
+<button id="A" disabled>A　初版</button><button id="B" disabled>B　現行版</button>
 <p>SEは A → B の順で再生。曲は同じ112 BPMで A / B を切り替え。比較時のみ共通の尺でRMSを揃えます。</p></section>
 <section><h2>02　編曲とゲーム状態</h2>
 <select id="style" aria-label="編曲"></select>
@@ -31,7 +31,7 @@ output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{marg
 <label>足元<select id="floor"></select></label>
 <label>環境音の位置<select id="position">
 <option value="0">中央</option><option value="-2">左 2 m</option><option value="2">右 2 m</option><option value="9">右 9 m</option></select></label>
-<div id="pads"></div><p>足音・ダッシュ・衝突・駆動に定位を適用。UIは中央固定。</p></section>
+<div id="pads"></div><p>足音・ダッシュ・衝突・駆動・着地に定位を適用。UIは中央固定。</p></section>
 <section><h2>04　音色カタログ　/　303</h2>
 <select id="cat" aria-label="分類"></select><select id="item" aria-label="音色"></select>
 <button id="hear">試聴</button><button id="sample">WAV保存</button>
@@ -51,7 +51,7 @@ import {render} from './synth.mjs'
 import {floors,footsteps} from './foley.mjs'
 import {styles} from './arrange.mjs'
 const $=s=>document.querySelector(s), status=$('output'), files=new Map()
-const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得',piston:'駆動'}
+const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得',piston:'駆動',land:'大型機の着地'}
 const banks=new Map()
 let ctx,bank,game,pair,source,take=0
 function add(key,x){files.set(key,x);$('#export').add(new Option(key,key))}
@@ -146,7 +146,7 @@ for(const [k,label] of Object.entries(names)){
   b.textContent=label
   b.onclick=()=>{
     const x=Number($('#position').value)
-    current().se(k,x&&['step','dash','impact','piston'].includes(k)?{x,y:0,z:-1}:undefined)
+    current().se(k,x&&['step','dash','impact','piston','land'].includes(k)?{x,y:0,z:-1}:undefined)
   }
   $('#pads').append(b)
 }
@@ -197,7 +197,7 @@ $('#test').onclick=async()=>{
     const trial=createGame(off,bank)
     trial.start()
     trial.battle(true)
-    const accepted=['impact','dash','step','deny','accept','back','focus'].map(k=>trial.se(k))
+    const accepted=['impact','dash','step','deny','land','piston','focus'].map(k=>trial.se(k))
     const x=(await off.startRendering()).getChannelData(0)
     const stats=measure(x),tail=measure(x.slice(-44100))
     const ok=accepted.join()==='true,true,true,true,true,true,false' &&

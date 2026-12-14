@@ -71,12 +71,18 @@ export function createGame(ctx, bank, output=ctx.destination) {
     drive.gain.linearRampToValueAtTime(target?1:0,edge+bar/4)
     return edge
   }
-  function se(id,position) {
+  function se(id,position,strength=1) {
     const list=bank.sounds[id], now=ctx.currentTime
-    if (closed || !Array.isArray(list) || active.size>=6 ||
+    if (!Number.isFinite(strength)||strength<=0||closed || !Array.isArray(list) || active.size>=6 ||
         now-(last.get(id)??-Infinity)<(cues[id]?.[0]??.19)) return false
     const i=next.get(id)??0
-    active.add(play(list[i],fx,now,false,position))
+    const trim=strength<1?bus(fx,strength):null
+    const s=play(list[i],trim??fx,now,false,position)
+    if(trim){
+      const end=s.onended
+      s.onended=()=>{end();trim.disconnect()}
+    }
+    active.add(s)
     next.set(id,(i+1)%list.length)
     last.set(id,now)
     return true

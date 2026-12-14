@@ -71,3 +71,11 @@
 ### 位置と距離
 
 [Three.js AudioListener](https://threejs.org/docs/pages/AudioListener.html) と [Web Audio PannerNode](https://developer.mozilla.org/en-US/docs/Web/API/PannerNode/distanceModel) を参照。UIと曲は固定し、ワールド内の単発音だけを空間化した。カメラの親の回転も含めてワールド座標で向きを渡す。
+
+## v0.3.0 接触音の設計
+
+- [接触様式と衝突音合成の研究](https://pmc.ncbi.nlm.nih.gov/articles/PMC3155581/) を参考に、有限時間の励起と複数の減衰モードを分離した。力は面積1の半正弦波、応答は各周波数の二次漸化式で計算。モードが60 dB減衰する時間から、標本ごとの減衰率を求めた。
+- [Faust physmodels](https://faustlibraries.grame.fr/libs/physmodels/) と [STK ModalBar](https://github.com/thestk/stk/blob/master/src/ModalBar.cpp) にある打点・硬さの独立制御を参考にした。両者からのコードやモード表の移植はない。
+- [材質知覚に対する大きさ・減衰の影響](https://brungio.github.io/BLG_SMC_2006_JASA.pdf) を踏まえ、材質と大きさ、減衰を個別に試せるようにした。最低周波数、比率、減衰、反発係数などは独自の試作値。形状解析で算出した定数や実測値ではない。
+- 反発間隔は水平面・一定重力を仮定し、次の鉛直初速を v として 2v/9.81 秒。最大7回の再接触で打ち切る。排気や荷重移動は物理モデルの後に効果音として加えた。
+- [Contact-Lab.html](Contact-Lab.html) は既存のMIT表示を含む合成器と、新規モデル、旧版衝突音、比較・書き出し処理をまとめた単体試聴版。変更後は npm run build:lab で再生成する。
