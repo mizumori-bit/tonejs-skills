@@ -88,22 +88,29 @@ export function synthesizeFriction(options = {}) {
   const randL = rng(o.seed * 211 + 19)
   const randR = rng(o.seed * 419 + 71)
   const areaScale = Math.sqrt(o.area)
+  const [creakLo, creakHi] = getConstant('friction.creak_band_hz').value
+  const [squealLo, squealHi] = getConstant('friction.squeal_band_hz').value
+  const [rollLo, rollHi] = getConstant('friction.rolling_band_hz').value
 
-  const bpScrapeL = makeBandpass(1.1 + .6 * (1 - rough))
-  const bpScrapeR = makeBandpass(1.1 + .6 * (1 - rough))
-  const bpBody = makeBandpass(2.1)
-  const bpSqueal = makeBandpass(5.5)
+  const bpScrapeL = makeBandpass(1.05 + .65 * (1 - rough))
+  const bpScrapeR = makeBandpass(1.05 + .65 * (1 - rough))
+  const bpBody1 = makeBandpass(o.motion === 'creak' ? 4.4 : 2.2)
+  const bpBody2 = makeBandpass(o.motion === 'creak' ? 5.8 : 2.8)
+  // Mode-coupled narrowband squeal resonators (excited by slip turbulence, not raw sine)
+  const bpSqueal1 = makeBandpass(11.5)
+  const bpSqueal2 = makeBandpass(14.0)
+  const lpSub = pole(135)
   const hpDc = pole(24)
 
   // Stick-slip relaxation state: tension builds up with speed until exceeding static threshold,
-  // then slips abruptly producing an impulsive sawtooth-like pulse train (creak / tire squeal).
+  // then slips abruptly producing an impulsive pulse train (Akay / SAE creep groan & creak).
   let tension = 0
   let slipEnv = 0
-  let squealPhase = 0
   let rollPhase = 0
   let hopEnv = 0
+  let subL = 0, subR = 0
   let dcL = 0, dcR = 0
-  let drift = 0
+  let drift = 0, drift2 = 0
 
   for (let i = 0; i < frames; i++) {
     const t = i / SR
@@ -114,79 +121,100 @@ export function synthesizeFriction(options = {}) {
     let pInst = o.pressure
     let macroEnv = Math.sin(Math.PI * u) ** .55
     if (o.motion === 'skid') {
-      // Decelerating skid: high initial speed tapering to halt, stick-slip locks hard near stop.
-      vInst = o.speed * Math.max(.06, (1 - u) ** .72)
-      pInst = o.pressure * (.75 + .25 * Math.sin(Math.PI * u))
-      macroEnv = Math.min(1, u / .04) * Math.min(1, (1 - u) / .08)
+      // Decelerating skid: high initial speed tapering to halt, breaking into stick-slip chatter at the end.
+      vInst = o.speed * Math.max(.05, (1 - u) ** .70)
+      pInst = o.pressure * (.78 + .22 * Math.sin(Math.PI * u))
+      macroEnv = Math.min(1, u / .035) * Math.min(1, (1 - u) / .08)
     } else if (o.motion === 'creak') {
-      // Slow irregular pressure & velocity bursts typical of hinges / floorboards.
-      const wave = .5 + .5 * Math.sin(TAU * (1.2 + .8 * o.speed) * t + .7 * Math.sin(TAU * .5 * t))
-      vInst = o.speed * (.12 + .35 * wave)
-      pInst = o.pressure * (.7 + .3 * wave)
+      // Organic slow-fast-slow hinge / floorboard loading (Akay stick-slip rate modulation).
+      const wave = .5 + .5 * Math.sin(TAU * (.85 + .65 * o.speed) * t + .9 * Math.sin(TAU * .42 * t))
+      vInst = o.speed * (.08 + .42 * wave)
+      pInst = o.pressure * (.68 + .32 * wave)
       macroEnv = Math.min(1, u / .06) * Math.min(1, (1 - u) / .10)
     } else if (o.motion === 'roll') {
       macroEnv = Math.min(1, u / .08) * Math.min(1, (1 - u) / .12)
     }
 
-    // Slow organic random walk modulating friction micro-variations.
     const wL = randL() * 2 - 1
     const wR = randR() * 2 - 1
-    drift += .0006 * (wL - drift)
+    drift += .00045 * (wL * 2.2 - drift)
+    drift2 += .0018 * (wR * 2.0 - drift2)
+    subL += lpSub * (wL - subL); subR += lpSub * (wR - subR)
 
-    // 1. Stick-slip relaxation oscillator.
+    // 1. Stick-slip relaxation oscillator (physical slip snaps).
     const stickRate = o.motion === 'creak'
-      ? (18 + 95 * vInst) / areaScale
+      ? Math.max(creakLo, Math.min(110, (14 + 78 * vInst) / areaScale))
       : o.motion === 'skid'
-        ? (280 + 780 * (.3 + .7 * vInst)) * (pair.squealHz / 1200)
-        : (45 + 220 * vInst)
-    tension += (stickRate * (1 + .22 * drift)) / SR
-    const threshold = .78 + .42 * (1 - pair.stickiness) + .18 * randL()
+        ? (220 + 620 * (.25 + .75 * vInst)) * (pair.squealHz / 1200)
+        : (50 + 240 * vInst * (.6 + .8 * rough))
+    tension += (stickRate * (1 + .26 * drift)) / SR
+    const threshold = .76 + .44 * (1 - pair.stickiness) + .20 * randL()
     let slipImpulse = 0
     if (tension >= threshold) {
       tension -= threshold
-      slipImpulse = (.55 + .45 * pInst) * pair.stickiness
-      slipEnv = Math.min(1.2, slipEnv + slipImpulse)
+      slipImpulse = (.60 + .40 * pInst) * pair.stickiness * (.75 + .5 * randL())
+      slipEnv = Math.min(1.3, slipEnv + slipImpulse)
     }
-    slipEnv *= Math.exp(-1 / (SR * (.0025 + .009 * (1 - pair.damp))))
+    slipEnv *= Math.exp(-1 / (SR * (.0022 + .0085 * (1 - pair.damp))))
 
-    // 2. Broadband asperity scraping filtered by pair grain frequency & speed.
-    const scrapeHz = Math.min(9500, pair.grainHz * (.45 + .95 * vInst) / Math.sqrt(areaScale))
-    const sL = bpScrapeL(wL, scrapeHz)
-    const sR = bpScrapeR(wR, scrapeHz * 1.04)
-    const gritGain = (.22 + .78 * rough) * Math.sqrt(vInst * pInst) * (.75 + .45 * slipEnv)
+    // 2. Broadband asperity scraping (SDT sdt.scraping~ profile).
+    const scrapeHz = o.motion === 'roll'
+      ? Math.min(rollHi, (rollLo + (rollHi - rollLo) * (.22 + .58 * vInst)) / Math.sqrt(areaScale))
+      : Math.min(9200, pair.grainHz * (.42 + .92 * vInst) / Math.sqrt(areaScale))
+    const asperity = 1 + .55 * rough * Math.max(0, drift2)
+    const sL = bpScrapeL(wL * asperity + slipImpulse * .25, scrapeHz)
+    const sR = bpScrapeR(wR * asperity + slipImpulse * .25, scrapeHz * 1.05)
+    const gritGain = (.24 + .76 * rough) * Math.sqrt(vInst * pInst) * (.72 + .42 * slipEnv)
 
-    // 3. Body resonance excited by both continuous roughness and stick-slip impulses.
-    const bodyHz = Math.max(70, pair.bodyHz / Math.sqrt(areaScale) * (.92 + .16 * pInst))
-    const bodyExcite = (wL * rough * .45 + slipImpulse * 1.35) * pInst
-    const body = bpBody(bodyExcite, bodyHz)
+    // 3. Coupled dual-mode structural body resonance (key for organic wood/glass/metal creaks).
+    const baseBodyHz = o.motion === 'creak'
+      ? Math.max(75, Math.min(creakHi, pair.bodyHz / Math.sqrt(areaScale)))
+      : Math.max(70, pair.bodyHz / Math.sqrt(areaScale))
+    const bodyHz1 = baseBodyHz * (.92 + .14 * pInst + .06 * drift)
+    const bodyHz2 = Math.min(4800, bodyHz1 * (2.28 + .25 * (1 - pair.damp)))
+    const bodyExcite = o.motion === 'creak'
+      ? (slipImpulse * 2.6 + wL * rough * .18 * slipEnv) * pInst
+      : (wL * rough * .42 + slipImpulse * 1.1) * pInst
+    const body1 = bpBody1(bodyExcite, bodyHz1)
+    const body2 = bpBody2(bodyExcite * .75, bodyHz2)
+    const body = body1 * .85 + body2 * (o.motion === 'creak' ? .58 : .32)
 
-    // 4. High-Q squeal / stick-slip tonal chirp (strong on skid, creak, glass/rubber/metal pairs).
-    const sqHz = Math.min(6800, pair.squealHz / Math.sqrt(areaScale) * (.82 + .28 * vInst + .08 * drift))
-    squealPhase += TAU * sqHz / SR
-    const squealWeight = o.motion === 'skid'
-      ? .72 * pair.stickiness * (.5 + .5 * Math.sin(TAU * 4.5 * t))
-      : o.motion === 'creak'
-        ? .58 * pair.stickiness * slipEnv
-        : .20 * pair.stickiness * (1 - rough * .55) * pInst
-    const sqTone = (Math.sin(squealPhase) + .35 * Math.sin(2 * squealPhase) * pInst) * squealWeight
-    const sqFiltered = bpSqueal(sqTone + slipImpulse * .4 * squealWeight, sqHz)
+    // 4. High-frequency friction-induced mode-coupling squeal (SAE / Popp & Rudolph:
+    //    strictly for skid and smooth sticky slide; ZERO sine leak into roll or creak!).
+    let sqFiltered = 0
+    if (o.motion === 'skid' || (o.motion === 'slide' && pair.stickiness > .42 && rough < .55)) {
+      const sqBase = Math.max(squealLo, Math.min(squealHi, pair.squealHz / Math.sqrt(areaScale)))
+      const sqHz1 = sqBase * (.78 + .32 * vInst + .06 * drift)
+      const sqHz2 = Math.min(6800, sqHz1 * 1.38)
+      const wobble = .55 + .45 * Math.sin(TAU * (3.5 + 3.0 * vInst) * t + 2.1 * drift)
+      const squealGain = o.motion === 'skid'
+        ? 1.75 * pair.stickiness * wobble * (.35 + .65 * Math.min(1, vInst * 1.6))
+        : .52 * pair.stickiness * (1 - rough * .7) * pInst
+      const sqExcite = (wL * .65 + slipImpulse * 1.45) * squealGain
+      sqFiltered = bpSqueal1(sqExcite, sqHz1) + bpSqueal2(sqExcite * .72, sqHz2) * .65
+    }
 
-    // 5. Rolling surface bumps & micro-hops.
-    let rollSig = 0
+    // 5. Rolling surface bumps, micro-hops & low mass rumble (SDT sdt.rolling~).
+    let rollSigL = 0, rollSigR = 0
     if (o.motion === 'roll') {
-      const bumpRate = (4 + 34 * vInst) / areaScale
+      const bumpRate = (4.5 + 32 * vInst) / areaScale
       const prevRoll = rollPhase
       rollPhase = (rollPhase + bumpRate / SR) % 1
       if (rollPhase < prevRoll) {
-        hopEnv = Math.min(1, hopEnv + (.25 + .75 * rough) * (.5 + .5 * randL()))
+        hopEnv = Math.min(1.1, hopEnv + (.28 + .72 * rough) * (.45 + .55 * randL()))
       }
-      hopEnv *= Math.exp(-1 / (SR * (.005 + .014 * areaScale)))
-      rollSig = (body * .9 + sL * .55) * hopEnv * 1.15
+      hopEnv *= Math.exp(-1 / (SR * (.005 + .013 * areaScale)))
+      const massRumble = (1.65 * Math.sqrt(vInst * pInst)) * (.45 + .55 * hopEnv)
+      rollSigL = (body * .88 + sL * .52) * hopEnv * 1.15 + subL * massRumble
+      rollSigR = (body * .88 + sR * .52) * hopEnv * 1.15 + subR * massRumble
     }
 
-    const common = body * .55 + sqFiltered * .85 + rollSig
-    const rawL = (common + sL * gritGain * .78) * macroEnv
-    const rawR = (common + sR * gritGain * .78) * macroEnv
+    const skidRumbleL = o.motion === 'skid' ? subL * 1.4 * Math.sqrt(vInst * pInst) : 0
+    const skidRumbleR = o.motion === 'skid' ? subR * 1.4 * Math.sqrt(vInst * pInst) : 0
+    const gritWeight = o.motion === 'creak' ? .26 : o.motion === 'roll' ? .52 : .80
+    const common = body * (o.motion === 'creak' ? 1.15 : .55) + sqFiltered
+    const rawL = (common + sL * gritGain * gritWeight + rollSigL + skidRumbleL) * macroEnv
+    const rawR = (common + sR * gritGain * gritWeight + rollSigR + skidRumbleR) * macroEnv
 
     const mid = .5 * (rawL + rawR)
     const side = .5 * (rawL - rawR) * o.stereoWidth
@@ -194,8 +222,8 @@ export function synthesizeFriction(options = {}) {
     const xR = mid - side
 
     dcL += hpDc * (xL - dcL); dcR += hpDc * (xR - dcR)
-    L[i] = .62 * Math.tanh((xL - dcL) * 1.35)
-    R[i] = .62 * Math.tanh((xR - dcR) * 1.35)
+    L[i] = .62 * Math.tanh((xL - dcL) * 1.25)
+    R[i] = .62 * Math.tanh((xR - dcR) * 1.25)
   }
 
   const fadeOut = Math.min(Math.round(SR * .015), Math.floor(frames / 4))

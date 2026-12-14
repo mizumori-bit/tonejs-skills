@@ -3,7 +3,7 @@ import {stereoRooms,voiceModes,createStereo,mixMonoPan,mixPanSweep,applyLoopReve
 import {PROVENANCE,acousticConstants,getConstant,listConstants,validateConstants,barModeFreqs,airAbsorptionDbPer100m,sabineRt60,minnaertFreqHz,surfaceAbsorptionAtHz} from './skills/tonejs-game-audio/assets/constants.mjs'
 import {LAYERS,validateRecipe,createPipeline} from './skills/tonejs-game-audio/assets/pipeline.mjs'
 import {synthesizeTransient,transientLayer} from './skills/tonejs-game-audio/assets/transient.mjs'
-import {residualPresets,synthesizeResidual,residualLayer} from './skills/tonejs-game-audio/assets/residual.mjs'
+import {residualPresets,synthesizeResidual,residualLayer,synthesizeGranularRubble} from './skills/tonejs-game-audio/assets/residual.mjs'
 import {deriveModes,createModalBody,coupledCollision,modalLayer} from './skills/tonejs-game-audio/assets/modal.mjs'
 import {mechanicalTypes,createMechanicalEngine,synthesizeMechanical,mechanicalLayer} from './skills/tonejs-game-audio/assets/mechanical.mjs'
 import {frictionMotions,pairProperties,synthesizeFriction,frictionLayer} from './skills/tonejs-game-audio/assets/friction.mjs'
@@ -569,4 +569,33 @@ for(const [type,dur] of [['wind',1.2],['gust',1.2],['fire',1.2],['waves',4.2]]){
  const st=synthesizeFluid({type,intensity:.78,size:1,turbulence:.6,durationSec:dur,seed:31})
  const m=meterStereo(st)
  assert(m.rms>.008 && m.peak<=.72 && m.seam===0,'v0.13.1 tuned fluid '+type)
+}
+
+// v0.13.2 literature-calibrated granular rockfall, remaining fluids & friction checks
+for(const id of [
+ 'fluid.jet_strouhal_peak','fluid.jet_lss_band_hz','fluid.jet_fss_band_hz',
+ 'fluid.droplet_crater_delay_s','fluid.rain_mp_lambda_ref',
+ 'friction.creak_band_hz','friction.squeal_band_hz','friction.rolling_band_hz',
+ 'granular.rock_crunch_band_hz','granular.rock_contact_q'
+]){
+ assert(getConstant(id).id===id,'v0.13.2 literature constant present: '+id)
+}
+const rubbleA=synthesizeGranularRubble({intensity:.85,size:1,density:.75,dryness:.9,durationSec:.8,seed:41})
+const rubbleB=synthesizeGranularRubble({intensity:.85,size:1,density:.75,dryness:.9,durationSec:.8,seed:41})
+const rubbleM=meterStereo(rubbleA)
+assert(rubbleM.rms>.02 && rubbleM.peak<=.75 && rubbleM.seam===0 && rubbleM.correlation<.92,'granular rockfall stereo & dry bounds')
+assert(rubbleA[0].every((v,i)=>v===rubbleB[0][i]),'granular rockfall determinism')
+for(const bad of [()=>synthesizeGranularRubble({intensity:2}),()=>synthesizeGranularRubble({durationSec:.05}),()=>synthesizeGranularRubble({dryness:-.1})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid granular rubble input')
+}
+// Verify remaining 7 tuned fluid types & all 4 tuned friction motions at realistic audition durations
+for(const [type,dur] of [['whoosh',.8],['jet',1.0],['vortex',1.0],['water_flow',1.0],['droplet',.45],['bubbles',1.0],['rain',1.0]]){
+ const st=synthesizeFluid({type,intensity:.75,size:1,turbulence:.6,durationSec:dur,seed:37})
+ const m=meterStereo(st)
+ assert(m.rms>.005 && m.peak<=.72 && m.seam===0,'v0.13.2 tuned fluid '+type)
+}
+for(const [obj,surf,mot] of [['wood','wood','creak'],['rubber','asphalt','skid'],['concrete','concrete','roll'],['steel','concrete','slide']]){
+ const st=synthesizeFriction({object:obj,surface:surf,motion:mot,speed:.7,pressure:.78,durationSec:.65,seed:29})
+ const m=meterStereo(st)
+ assert(m.rms>.005 && m.peak<=.68 && m.seam===0,'v0.13.2 tuned friction '+mot)
 }

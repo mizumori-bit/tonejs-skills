@@ -5,7 +5,8 @@
 // and subtle pitch/phase drift.
 
 import { rng } from './synth.mjs'
-import { SR, pole, createStereo } from './stereo.mjs'
+import { SR, pole, createStereo, mixMonoPan } from './stereo.mjs'
+import { getConstant } from './constants.mjs'
 
 const TAU = Math.PI * 2
 
@@ -253,4 +254,164 @@ export function residualLayer({ stereo, params = {}, recipe }) {
     }
   }
   return stereo
+}
+
+// Physically-informed Granular Rockfall / Rubble / Gravel Cascade Synthesis (v0.13.2).
+// Grounded in SDT sdt.crumbling~ & geophysical rockfall spectra:
+//   - 20-250 Hz: heavy boulder ground thuds
+//   - 250 Hz-4 kHz: dry low-Q (0.9..2.2) stone-on-stone interlocking clatter & crunch bed
+//   - 4-14 kHz: crisp mineral chips & scattering fine gravel (power-law size distribution)
+// Avoids pitched high-Q modal strikes ("pokopokon") by using ultra-short Hertzian clicks
+// through heavily damped low-Q stone formants plus a continuous dry tumbling grit bed.
+export function synthesizeGranularRubble(options = {}) {
+  const o = {
+    intensity: .85,   // cascade energy / velocity (0.1..1)
+    size: 1.0,        // boulder scale (0.3..3; larger = heavier/lower)
+    density: .72,     // stone impact density (0.1..1)
+    dryness: .88,     // dry broadband vs slight stone body (0..1)
+    durationSec: 1.35,
+    stereoWidth: .82,
+    seed: 41,
+    ...options
+  }
+  for (const [k, lo, hi] of [
+    ['intensity', .05, 1], ['size', .3, 3], ['density', .1, 1],
+    ['dryness', 0, 1], ['durationSec', .15, 10], ['stereoWidth', 0, 1]
+  ]) {
+    if (!Number.isFinite(o[k]) || o[k] < lo || o[k] > hi) throw RangeError(k)
+  }
+  if (!Number.isInteger(o.seed) || o.seed < 0) throw RangeError('seed')
+
+  const frames = Math.ceil(o.durationSec * SR)
+  const [L, R] = createStereo(frames)
+  const rand = rng(o.seed * 613 + 37)
+  const [crunchLo, crunchHi] = getConstant('granular.rock_crunch_band_hz').value
+  const [qLo, qHi] = getConstant('granular.rock_contact_q').value
+  const powerAlpha = getConstant('fracture.powerlaw_exponent').value
+
+  // Helper: render a single dry Hertzian stone-on-stone impact (zero pitched sine tail).
+  function addStoneHit(atSec, massClass, amp, pan) {
+    // massClass: 0 = fine gravel chip, 1 = medium dry cobble ("garagara"), 2 = heavy boulder
+    const decay = massClass === 2
+      ? (.010 + .012 * rand()) * Math.sqrt(o.size)
+      : massClass === 1
+        ? (.0032 + .0055 * rand()) * (.8 + .35 * Math.sqrt(o.size))
+        : (.0012 + .0028 * rand())
+    const len = Math.max(24, Math.min(Math.round(.09 * SR), Math.ceil(decay * 6.5 * SR)))
+    const mono = new Float32Array(len)
+
+    // Low-Q dry stone formants (lower Q = drier, non-hollow).
+    const qBase = qLo + (qHi - qLo) * (1 - .55 * o.dryness) * (.65 + .35 * rand())
+    const f1 = massClass === 2
+      ? (130 + 160 * rand()) / Math.sqrt(o.size)
+      : massClass === 1
+        ? (crunchLo * 1.5 + 1150 * rand()) / (o.size ** .35)
+        : (1850 + 3400 * rand())
+    const f2 = Math.min(8200, f1 * (1.85 + 1.15 * rand()))
+    const bp1 = makeBandpass(qBase)
+    const bp2 = makeBandpass(Math.max(.75, qBase * .85))
+    const lpThud = pole(Math.max(70, 175 / Math.sqrt(o.size)))
+    let thud = 0
+
+    // Brief Hertzian contact pulse (0.25-1.5 ms) exciting broadband noise burst.
+    const contactSec = massClass === 2 ? .0016 : massClass === 1 ? .0007 : .0003
+    for (let i = 0; i < len; i++) {
+      const t = i / SR
+      const w = rand() * 2 - 1
+      const hertz = t < contactSec ? Math.sin(Math.PI * t / contactSec) : 0
+      const env = Math.min(1, t / .00035) * Math.exp(-t / decay)
+      const crisp = (bp1(w + hertz * 1.1, f1) * .95 + bp2(w, f2) * (.55 + .45 * o.dryness)) * env
+      let y = crisp
+      if (massClass === 2) {
+        thud += lpThud * ((w * .65 + hertz * 1.8) - thud)
+        y += thud * 1.45 * Math.exp(-t / (decay * 1.7))
+      }
+      mono[i] = y
+    }
+    mixMonoPan([L, R], mono, atSec, amp, pan)
+  }
+
+  // 1. Gravity-driven tumbling rock clusters (heavy boulders -> cobble clatter -> gravel tail).
+  const clusterCount = Math.max(3, Math.round((4 + 5 * o.density) * Math.min(2.2, o.durationSec)))
+  for (let c = 0; c < clusterCount; c++) {
+    const clusterU = (c / clusterCount) * .58 + rand() * .07
+    let tBounce = clusterU * o.durationSec
+    let energy = o.intensity * (1 - clusterU * .65) * (.65 + .45 * rand())
+    let dt = (.042 + .065 * rand()) * Math.sqrt(o.size)
+    const basePan = (rand() * 2 - 1) * o.stereoWidth * .68
+    const bounces = 3 + Math.floor(rand() * 4)
+
+    for (let b = 0; b < bounces && tBounce < o.durationSec - .05; b++) {
+      const isBoulder = (b === 0 && c < 3 && rand() < .75)
+      addStoneHit(tBounce, isBoulder ? 2 : 1, energy * (isBoulder ? 1.15 : .88), basePan + (rand() - .5) * .22)
+      // Each tumble impact kicks up 2-5 immediate dry cobble/pebble scrapes & clicks.
+      const subHits = 2 + Math.floor(rand() * 4)
+      for (let s = 0; s < subHits; s++) {
+        const st = tBounce + (.004 + .034 * rand())
+        if (st >= o.durationSec - .03) break
+        const uPow = Math.max(.04, rand())
+        const subAmp = Math.min(.95, .24 * (uPow ** (-1 / powerAlpha))) * energy
+        const mc = rand() < .58 ? 1 : 0
+        addStoneHit(st, mc, subAmp, Math.max(-.9, Math.min(.9, basePan + (rand() - .5) * .65)))
+      }
+      tBounce += dt
+      dt *= .62 + .22 * rand()
+      energy *= .58 + .18 * rand()
+    }
+  }
+
+  // 2. Fine gravel & mineral scatter tail ("parapara" spreading wide and tapering naturally).
+  const gravelCount = Math.min(180, Math.round((48 + 72 * o.density) * o.durationSec))
+  let tG = .02
+  for (let g = 0; g < gravelCount && tG < o.durationSec - .025; g++) {
+    const u = tG / o.durationSec
+    const localRate = Math.max(8, (65 + 70 * o.density) * (1.25 - .95 * u))
+    tG += -Math.log(Math.max(1e-4, rand())) / localRate
+    if (tG >= o.durationSec - .025) break
+    const uPow = Math.max(.05, rand())
+    const amp = Math.min(.72, .11 * (uPow ** (-1 / powerAlpha))) * o.intensity * Math.exp(-u * 1.45)
+    const pan = (rand() * 2 - 1) * o.stereoWidth
+    addStoneHit(tG, rand() < .22 && u < .45 ? 1 : 0, amp, pan)
+  }
+
+  // 3. Continuous dry stone-on-stone sliding/grinding crunch bed underneath the impacts.
+  const bpSlideL = makeBandpass(.85), bpSlideR = makeBandpass(.85)
+  const bpGritL = makeBandpass(1.15), bpGritR = makeBandpass(1.15)
+  const lpSub = pole(120)
+  const hpDc = pole(24)
+  let walk = 0, subL = 0, subR = 0, dcL = 0, dcR = 0
+  const randL = rng(o.seed * 311 + 5), randR = rng(o.seed * 577 + 17)
+
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR
+    const u = i / frames
+    const wL = randL() * 2 - 1
+    const wR = randR() * 2 - 1
+    walk += .0016 * (wL * 4 - walk)
+    // Surge early during main rockslide, taper off into trailing dust/gravel.
+    const bedEnv = Math.min(1, u / .035) * Math.exp(-u * 2.35) * (.55 + .45 * Math.sin(TAU * 4.5 * t + 2.4 * walk))
+    const slideHz = crunchLo * 2.2 + (crunchHi * .38) * Math.max(0, .5 + .5 * walk)
+    const gritHz = 1600 + 2100 * (1 - u * .45)
+    subL += lpSub * (wL - subL); subR += lpSub * (wR - subR)
+
+    const bL = (bpSlideL(wL, slideHz) * .48 + bpGritL(wL, gritHz) * .34 + subL * .65) * bedEnv * o.intensity * .42
+    const bR = (bpSlideR(wR, slideHz * 1.06) * .48 + bpGritR(wR, gritHz * .94) * .34 + subR * .65) * bedEnv * o.intensity * .42
+    L[i] += bL
+    R[i] += bR
+  }
+
+  // Final DC block, clean soft headroom, and zero endpoints.
+  const fadeOut = Math.min(Math.round(SR * .02), Math.floor(frames / 4))
+  for (let i = 0; i < frames; i++) {
+    dcL += hpDc * (L[i] - dcL); dcR += hpDc * (R[i] - dcR)
+    let vL = .74 * Math.tanh((L[i] - dcL) * 1.25)
+    let vR = .74 * Math.tanh((R[i] - dcR) * 1.25)
+    if (i >= frames - fadeOut) {
+      const g = (frames - 1 - i) / fadeOut
+      vL *= g; vR *= g
+    }
+    L[i] = vL; R[i] = vR
+  }
+  L[0] = 0; R[0] = 0; L[frames - 1] = 0; R[frames - 1] = 0
+  return [L, R]
 }

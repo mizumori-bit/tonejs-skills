@@ -88,73 +88,110 @@ export function synthesizeFluid(options = {}) {
   const [fireCrkLo, fireCrkHi] = getConstant('fluid.fire_crackle_hz').value
   const wavePeriodRef = getConstant('fluid.wave_period_sec').value
   const powerAlpha = getConstant('fracture.powerlaw_exponent').value
+  const jetStPeak = getConstant('fluid.jet_strouhal_peak').value
+  const [jetLssLo, jetLssHi] = getConstant('fluid.jet_lss_band_hz').value
+  const [jetFssLo, jetFssHi] = getConstant('fluid.jet_fss_band_hz').value
+  const craterDelayRef = getConstant('fluid.droplet_crater_delay_s').value
+  const mpLambdaRef = getConstant('fluid.rain_mp_lambda_ref').value
 
   const bp1L = makeBandpass(.95), bp1R = makeBandpass(.95)
   const bp2L = makeBandpass(1.6), bp2R = makeBandpass(1.6)
   // High-Q resonant filters for outdoor wind howling (Farnell Designing Sound, Q = 5..11)
   const bpWind1L = makeBandpass(windQLo + .8), bpWind1R = makeBandpass(windQLo + .8)
   const bpWind2L = makeBandpass(Math.min(windQHi, 8.8)), bpWind2R = makeBandpass(Math.min(windQHi, 8.8))
-  const bpWhistle = makeBandpass(8.5)
+  // Pure narrowband turbulent Aeolian resonators (no sterile sine oscillator)
+  const bpWhistleL = makeBandpass(13.5), bpWhistleR = makeBandpass(12.2)
+  const bpTrailL = makeBandpass(2.8), bpTrailR = makeBandpass(2.8)
   const lpLow = pole(150)
   const lpSub = pole(fireLapHi)
   const hpDc = pole(22)
 
   let eddy1 = 0, eddy2 = 0, eddyR = 0, panDrift = 0
   let lowL = 0, lowR = 0, subL = 0, subR = 0, lapWalk = 0
-  let vPhase = 0, dcL = 0, dcR = 0
+  let pinkL = 0, pinkR = 0, dcL = 0, dcR = 0
   const ph1 = randL() * TAU, ph2 = randR() * TAU
 
   // --- Discrete droplet / bubble / crackle / raindrop layers ---
   if (o.type === 'droplet') {
-    const r0 = (.0009 + .0016 * o.size) * (.85 + .3 * randEv())
-    // Initial tiny surface impact + main Minnaert bubble cavity + optional secondary tiny satellite bubble.
-    const impact = new Float32Array(Math.round(.012 * SR))
-    let lp = 0
-    const cut = pole(4800)
-    for (let i = 0; i < impact.length; i++) {
-      lp += cut * ((randEv() * 2 - 1) - lp)
-      impact[i] = lp * Math.exp(-i / (.0018 * SR)) * .32
+    // Pumphrey & Crum / Leighton 3-stage droplet:
+    // (1) crisp surface impact click at t=0 -> (2) 12-22 ms crater collapse delay ->
+    // (3) entrained Minnaert rising-chirp bubble pinch-off -> (4) optional tiny satellite splash.
+    const r0 = (.00085 + .00145 * o.size) * (.88 + .24 * randEv())
+    const craterDelay = Math.min(o.durationSec * .25, craterDelayRef * (.78 + .42 * Math.sqrt(o.size)))
+    const impLen = Math.round(.006 * SR)
+    const impact = new Float32Array(impLen)
+    const bpImp = makeBandpass(1.8)
+    for (let i = 0; i < impLen; i++) {
+      const ti = i / SR
+      impact[i] = bpImp(randEv() * 2 - 1, 3200 + 2200 / Math.sqrt(o.size)) * Math.min(1, i / 3) * Math.exp(-ti / .00085) * .48
     }
-    mixMonoPan(L ? [L, R] : [L, R], impact, 0, o.intensity, 0)
-    addMinnaertBubble([L, R], .0025, r0, .85 * o.intensity, -.06, randEv)
-    if (o.turbulence > .3) {
-      addMinnaertBubble([L, R], .028 + .025 * randEv(), r0 * .52, .32 * o.intensity, .18, randEv)
+    mixMonoPan([L, R], impact, 0, o.intensity, -.03)
+    addMinnaertBubble([L, R], craterDelay, r0, .92 * o.intensity, -.04, randEv)
+    if (o.turbulence > .28 && craterDelay + .055 < o.durationSec) {
+      addMinnaertBubble([L, R], craterDelay + .032 + .026 * randEv(), r0 * .48, .26 * o.intensity, .16, randEv)
     }
-  } else if (o.type === 'bubbles' || o.type === 'water_flow') {
-    const rate = o.type === 'bubbles' ? (10 + 38 * o.intensity) : (28 + 85 * o.intensity)
-    const count = Math.min(320, Math.ceil(rate * o.durationSec))
+  } else if (o.type === 'bubbles') {
+    // SDT sdt.fluidflow~ buoyant clusters: 2-5 bubbles detaching together from rising air pockets.
+    const clusterRate = 4.5 + 14 * o.intensity
+    const maxClusters = Math.min(110, Math.ceil(clusterRate * o.durationSec * 1.4))
+    let t = .01
+    for (let c = 0; c < maxClusters && t < o.durationSec - .05; c++) {
+      t += -Math.log(Math.max(1e-4, randEv())) / clusterRate
+      if (t >= o.durationSec - .04) break
+      const clusterSize = 2 + Math.floor(randEv() * 4)
+      const baseR = (.00075 + .0032 * (randEv() ** 1.5)) * Math.sqrt(o.size)
+      const basePan = (randEv() * 2 - 1) * o.stereoWidth * .75
+      let tb = t
+      for (let b = 0; b < clusterSize && tb < o.durationSec - .03; b++) {
+        const r = baseR * (.65 + .65 * randEv())
+        const g = (.30 + .42 * randEv()) * (.85 ** b) * o.intensity
+        addMinnaertBubble([L, R], tb, r, g, Math.max(-1, Math.min(1, basePan + (randEv() - .5) * .28)), randEv)
+        tb += .012 + .032 * randEv()
+      }
+    }
+  } else if (o.type === 'water_flow') {
+    // Farnell / SDT brook babble: dense, delicate overlapping micro-bubbles rather than isolated bloops.
+    const rate = 55 + 145 * o.intensity
+    const count = Math.min(480, Math.ceil(rate * o.durationSec))
     let t = .005
-    for (let k = 0; k < count && t < o.durationSec - .04; k++) {
+    for (let k = 0; k < count && t < o.durationSec - .03; k++) {
       t += -Math.log(Math.max(1e-4, randEv())) / rate
-      if (t >= o.durationSec - .03) break
-      const radiusM = (.0006 + .0038 * (randEv() ** 1.6)) * Math.sqrt(o.size)
-      const gain = (o.type === 'bubbles' ? .52 : .24) * (.35 + .65 * randEv()) * o.intensity
+      if (t >= o.durationSec - .025) break
+      const radiusM = (.00055 + .0024 * (randEv() ** 1.85)) * Math.sqrt(o.size)
+      const gain = .16 * (.35 + .65 * randEv()) * o.intensity
       const pan = (randEv() * 2 - 1) * o.stereoWidth
       addMinnaertBubble([L, R], t, radiusM, gain, pan, randEv)
     }
   } else if (o.type === 'rain') {
-    // Foreground & mid-ground discrete raindrops panned across stereo space.
-    const dropRate = 35 + 140 * o.intensity
-    const count = Math.min(480, Math.ceil(dropRate * o.durationSec))
+    // Marshall-Palmer (1948) raindrop size distribution: N(D) ~ exp(-Lambda * D),
+    // Lambda = 4.1 * R^(-0.21) mm^-1. Heavy rain lowers Lambda -> more large drops.
+    const rainMmHr = 1.5 + 32 * (o.intensity ** 1.8)
+    const lambda = mpLambdaRef * (rainMmHr ** -.21)
+    const dropRate = 55 + 175 * o.intensity
+    const count = Math.min(560, Math.ceil(dropRate * o.durationSec))
     let t = .002
     for (let k = 0; k < count && t < o.durationSec - .02; k++) {
       t += -Math.log(Math.max(1e-4, randEv())) / dropRate
       if (t >= o.durationSec - .015) break
       const pan = (randEv() * 2 - 1) * o.stereoWidth
-      const isClose = randEv() < .24
-      if (isClose) {
-        const radiusM = (.0007 + .0014 * randEv()) * Math.sqrt(o.size)
-        addMinnaertBubble([L, R], t, radiusM, .26 * o.intensity, pan, randEv)
-      }
-      const len = Math.round((.004 + .008 * randEv()) * SR)
+      // Sample drop diameter D (mm) exponentially from Marshall-Palmer distribution.
+      const diamMm = Math.min(4.8, Math.max(.35, -Math.log(Math.max(1e-3, randEv())) / lambda)) * Math.sqrt(o.size)
+      const normD = Math.min(1, diamMm / 3.5)
+      // Sharp sub-millisecond impact click scaled by drop size.
+      const decay = .00045 + .0014 * normD
+      const len = Math.max(20, Math.round(decay * 6.5 * SR))
       const tick = new Float32Array(len)
-      const cut = pole(1800 + 5400 * randEv())
-      let lp = 0
+      const bpDrop = makeBandpass(1.35 + .9 * randEv())
+      const fc = Math.max(1100, Math.min(7600, (5400 - 3100 * normD) * (.8 + .4 * randEv())))
       for (let j = 0; j < len; j++) {
-        lp += cut * ((randEv() * 2 - 1) - lp)
-        tick[j] = lp * Math.exp(-j / (.0015 * SR))
+        tick[j] = bpDrop(randEv() * 2 - 1, fc) * Math.min(1, j / 2) * Math.exp(-(j / SR) / decay)
       }
-      mixMonoPan([L, R], tick, t, (.14 + .28 * randEv()) * o.intensity, pan)
+      mixMonoPan([L, R], tick, t, (.09 + .34 * normD) * o.intensity, pan)
+      // Only larger close drops pinch off a subtle puddle bubble after brief crater collapse.
+      if (normD > .48 && randEv() < .26 && t + .018 < o.durationSec) {
+        const bubbleR = .00065 + .00085 * normD
+        addMinnaertBubble([L, R], t + .008 + .008 * randEv(), bubbleR, .14 * normD * o.intensity, pan, randEv)
+      }
     }
   } else if (o.type === 'fire') {
     // Farnell / SDT fire crackles: Poisson-timed ultra-short high-Q wood-fiber snaps
@@ -249,35 +286,56 @@ export function synthesizeFluid(options = {}) {
         const leafL = bp2L(wL, 2600 + 900 * vFlow) * leafGate
         const leafR = bp2R(wR, 2850 + 900 * vFlow) * leafGate
 
-        // 4. Strouhal Aeolian vortex shedding tone (strong on 'vortex', subtle on gust peaks).
+        // 4. Strouhal Aeolian vortex shedding tone (narrowband turbulent resonance, no sterile sine).
         const windSpeedMs = 4 + 20 * vFlow
         const diameterM = .010 * o.size
-        const fVortex = Math.max(160, Math.min(2600, strouhal * windSpeedMs / diameterM))
-        vPhase += TAU * fVortex / SR
-        const vWeight = o.type === 'vortex' ? .62 * (vFlow ** 1.3) : .10 * Math.max(0, vFlow - .58)
-        const whistle = bpWhistle(Math.sin(vPhase) * .65 + wL * .35, fVortex) * vWeight
+        const fVortexL = Math.max(160, Math.min(2600, strouhal * windSpeedMs / diameterM * (1 + .05 * eddy1)))
+        const fVortexR = Math.max(160, Math.min(2600, fVortexL * (1.015 + .03 * eddyR)))
+        const vWeight = o.type === 'vortex' ? 1.85 * (vFlow ** 1.25) : .28 * Math.max(0, vFlow - .58)
+        const whistleL = bpWhistleL(wL, fVortexL) * vWeight
+        const whistleR = bpWhistleR(wR, fVortexR) * vWeight
 
         const pan = Math.max(-.75, Math.min(.75, panDrift * o.stereoWidth))
         const gL = Math.cos((pan + 1) * Math.PI * .25)
         const gR = Math.sin((pan + 1) * Math.PI * .25)
-        yL = (buffetL * .58 + (howlL + leafL) * gL * 1.15 + whistle * .85) * edgeFade
-        yR = (buffetR * .58 + (howlR + leafR) * gR * 1.15 + whistle * .85) * edgeFade
+        const howlScale = o.type === 'vortex' ? .55 : 1.15
+        yL = (buffetL * .58 + (howlL + leafL) * gL * howlScale + whistleL) * edgeFade
+        yR = (buffetR * .58 + (howlR + leafR) * gR * howlScale + whistleR) * edgeFade
       } else if (o.type === 'whoosh') {
-        // Fast aerodynamic pass-by: Doppler frequency rises into peak then plunges downward.
-        const env = (Math.sin(Math.PI * u) ** 1.4)
-        const fSweep = (320 + 3600 * (Math.sin(Math.PI * Math.min(1, u * 1.15)) ** 1.2) * (1 - .45 * u)) / Math.sqrt(o.size)
-        const aL = bp1L(wL, fSweep) * env * 1.15
-        const aR = bp1R(wR, fSweep * 1.05) * env * 1.15
+        // Farnell aerodynamic dipole pass-by:
+        // (1) pre-peak low-pressure air displacement thump, (2) broad-Q Doppler rush, (3) tight trailing vortex.
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        const env = (Math.sin(Math.PI * u) ** 1.35)
+        const dispEnv = Math.sin(Math.PI * Math.min(1, u * 1.25)) ** 1.8
+        const trailEnv = u > .28 ? (Math.sin(Math.PI * Math.min(1, (u - .28) / .72)) ** 1.4) : 0
+        // Physical Doppler factor: approaches (+v/c) -> center -> recedes (-v/c).
+        const doppler = (1 + .34 * Math.cos(Math.PI * u)) / (1 - .14 * Math.cos(Math.PI * u))
+        const fCore = Math.max(120, Math.min(4200, (580 + 1350 * o.intensity) * doppler / Math.sqrt(o.size)))
+        const fTrail = Math.max(220, Math.min(5400, fCore * 1.75))
+        const rushL = bp1L(wL, fCore) * env * 1.15 + bpTrailL(wL, fTrail) * trailEnv * .42 + subL * dispEnv * 2.2
+        const rushR = bp1R(wR, fCore * 1.04) * env * 1.15 + bpTrailR(wR, fTrail * .96) * trailEnv * .42 + subR * dispEnv * 2.2
         const pan = (-1 + 2 * u) * o.stereoWidth * .85
-        yL = aL * Math.cos((pan + 1) * Math.PI * .25)
-        yR = aR * Math.sin((pan + 1) * Math.PI * .25)
+        yL = rushL * Math.cos((pan + 1) * Math.PI * .25) * o.intensity
+        yR = rushR * Math.sin((pan + 1) * Math.PI * .25) * o.intensity
       } else if (o.type === 'jet') {
-        // Pressurized nozzle exhaust / thruster jet with broadband core + upper shear hiss.
-        const env = Math.min(1, u / .04) * Math.min(1, (1 - u) / .08) * (.82 + .18 * medWave)
-        const fCore = (620 + 1850 * o.intensity) / Math.sqrt(o.size)
-        const fShear = Math.min(8200, 2200 + 4200 * o.intensity)
-        yL = (bp1L(wL, fCore) * .75 + bp2L(wL, fShear) * .58) * env
-        yR = (bp1R(wR, fCore * 1.04) * .75 + bp2R(wR, fShear * .97) * .58) * env
+        // Tam (1996) / Viswanathan (2004) dual-component jet mixing noise:
+        // (1) Large-Scale Structures (LSS) low-mid roar around St ~ 0.20,
+        // (2) Fine-Scale Turbulence (FSS) broadband upper shear, (3) sub-exhaust pressure rumble.
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        const env = Math.min(1, u / .05) * Math.min(1, (1 - u) / .09)
+        const turbMod = .84 + .16 * slowWave + .08 * eddy2
+        const jetVel = 180 + 360 * o.intensity
+        const jetDiam = .22 * o.size
+        const fLss = Math.max(jetLssLo, Math.min(jetLssHi * 1.4, (jetStPeak * jetVel / jetDiam) * (.88 + .24 * slowWave)))
+        const fFss = Math.min(jetFssHi, (jetFssLo + (jetFssHi - jetFssLo) * (.25 + .65 * o.intensity)) / Math.sqrt(o.size))
+        const roarL = subL * 2.6 * (.7 + .3 * slowWave) + bp1L(wL, fLss) * .95 * turbMod
+        const roarR = subR * 2.6 * (.7 + .3 * slowWave) + bp1R(wR, fLss * 1.04) * .95 * turbMod
+        const shearL = bp2L(wL, fFss) * .52 * (.88 + .12 * medWave)
+        const shearR = bp2R(wR, fFss * .96) * .52 * (.88 + .12 * medWave)
+        yL = (roarL + shearL) * env * o.intensity
+        yR = (roarR + shearR) * env * o.intensity
       } else if (o.type === 'fire') {
         // Farnell 3-layer fire: intermittent 30-115 Hz flame lapping + delicate sap hissing
         // (power-law wood crackles already mixed above).
@@ -296,16 +354,20 @@ export function synthesizeFluid(options = {}) {
         yL = (flameL + hissL) * edgeFade * o.intensity
         yR = (flameR + hissR) * edgeFade * o.intensity
       } else if (o.type === 'water_flow') {
-        const fFlow = (420 + 1450 * o.intensity) / Math.sqrt(o.size)
-        const fFoam = Math.min(7200, 1800 + 3400 * o.intensity)
-        const flowMod = .76 + .24 * medWave
-        yL = (bp1L(wL, fFlow) * .52 + bp2L(wL, fFoam) * .36) * flowMod * edgeFade * o.intensity
-        yR = (bp1R(wR, fFlow * 1.05) * .52 + bp2R(wR, fFoam * .95) * .36) * flowMod * edgeFade * o.intensity
-      } else if (o.type === 'bubbles') {
-        // Soft submerged rumble underneath discrete Minnaert bubbles.
+        // Farnell brook/stream bed: rolling pink/brown rock-cascade + aerated white-water froth.
         lowL += lpLow * (wL - lowL); lowR += lpLow * (wR - lowR)
-        yL = lowL * .65 * edgeFade * o.intensity
-        yR = lowR * .65 * edgeFade * o.intensity
+        pinkL = .965 * pinkL + .18 * wL; pinkR = .965 * pinkR + .18 * wR
+        const fFlow = (260 + 520 * o.intensity + 110 * eddy1) / Math.sqrt(o.size)
+        const fFoam = Math.min(5400, 1750 + 2400 * o.intensity)
+        const flowMod = .78 + .22 * slowWave
+        yL = (lowL * .85 + bp1L(pinkL, fFlow) * .72 + bp2L(wL, fFoam) * .26) * flowMod * edgeFade * o.intensity
+        yR = (lowR * .85 + bp1R(pinkR, fFlow * 1.06) * .72 + bp2R(wR, fFoam * .94) * .26) * flowMod * edgeFade * o.intensity
+      } else if (o.type === 'bubbles') {
+        // Muffled submerged fluid turbulence underneath buoyant Minnaert bubble clusters.
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        yL = (subL * 1.45 + bp1L(wL, 240 + 140 * slowWave) * .12) * edgeFade * o.intensity
+        yR = (subR * 1.45 + bp1R(wR, 260 + 140 * medWave) * .12) * edgeFade * o.intensity
       } else if (o.type === 'waves') {
         // Real coastal surf cycle (~5.5-7.5 s): rolling deep swell -> breaking crest -> receding foam hiss.
         const period = Math.max(3.2, Math.min(wavePeriodRef * 1.15, wavePeriodRef * (.82 + .35 * o.size)))
@@ -332,11 +394,13 @@ export function synthesizeFluid(options = {}) {
         yL = (deepL + (foamL + fizzL) * gL * 1.25) * edgeFade * o.intensity
         yR = (deepR + (foamR + fizzR) * gR * 1.25) * edgeFade * o.intensity
       } else if (o.type === 'rain') {
-        // Distant decorrelated rain curtain supporting the discrete drops above.
-        const fCurtain = 1200 + 3800 * o.intensity
-        const mod = .88 + .12 * slowWave
-        yL = (bp1L(wL, fCurtain) * .48 + bp2L(wL, fCurtain * 1.9) * .32) * mod * edgeFade * o.intensity
-        yR = (bp1R(wR, fCurtain * 1.04) * .48 + bp2R(wR, fCurtain * 1.82) * .32) * mod * edgeFade * o.intensity
+        // Soft pink-tinted distant rain sheet (no buzzy mid-range noise) supporting Marshall-Palmer drops.
+        pinkL = .955 * pinkL + .20 * wL; pinkR = .955 * pinkR + .20 * wR
+        const mod = .84 + .16 * slowWave
+        const fBed = 750 + 1650 * o.intensity
+        const fSheen = 2800 + 2600 * o.intensity
+        yL = (bp1L(pinkL, fBed) * .48 + bp2L(wL, fSheen) * .18) * mod * edgeFade * o.intensity
+        yR = (bp1R(pinkR, fBed * 1.05) * .48 + bp2R(wR, fSheen * .95) * .18) * mod * edgeFade * o.intensity
       }
 
       const mid = .5 * (yL + yR)

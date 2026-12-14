@@ -1,8 +1,17 @@
-# tonejs-skills　v0.13.1
+# tonejs-skills　v0.13.2
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.13.2　全流体・摩擦・崩落岩の文献照合刷新＆公開音響資料の調査手順をスキル標準化
+
+`v0.13.1` の試聴で文献ベースの定数参照が劇的な品質向上をもたらしたため、未照合だった全流体・摩擦・崩落岩（v0.11 ガラガラ音）へ全面展開し、スキル本文にも調査ワークフローを組み込みました。
+
+- **粒状崩落・乾いた岩ガラガラ合成**（[residual.mjs](skills/tonejs-game-audio/assets/residual.mjs) `synthesizeGranularRubble`）：SDT `sdt.crumbling~`・粒状衝撃音響に基づき、高 Q の音程打撃（ポコポコン音）を廃止。20〜250 Hz（大岩打撃）・250 Hz〜4 kHz（低 Q 0.9〜2.2 の乾いた石噛み合いクラック＆連続擦れ層）・4 kHz 以上（砂利チップ）をべき乗則サイズ分布＋重力バウンドクラスターで合成します。
+- **残り全7種の流体音を文献準拠へ刷新**（[fluid.mjs](skills/tonejs-game-audio/assets/fluid.mjs)）：`jet`（Tam/Viswanathan LSS `St≈0.20` + FSS 2成分）、`whoosh`（通過前低圧変位＋ドップラー広帯域＋後流渦）、`vortex`（純サイン廃止・超高 Q 乱流励起）、`droplet`（Pumphrey & Crum / Leighton の 16 ms クレーター崩壊遅延→Minnaert 気泡）、`bubbles`（浮力クラスター）、`water_flow`（柔らかなピンク滝床＋高密度微細気泡）、`rain`（Marshall-Palmer 指数粒径分布）。
+- **摩擦4種の文献準拠刷新**（[friction.mjs](skills/tonejs-game-audio/assets/friction.mjs)）：`creak` は正弦波を廃し Stick-slip 解放インパルス列で 2 モード胴共振を励起、`skid` はモード結合スキール（1.1〜4.8 kHz）＋アスファルト擦り裂き、`roll` は不要なスキール漏れを完全除去して回転凹凸＋低域転がりへ。
+- **公開音響資料の調査ワークフロー標準化**（[SKILL.md](skills/tonejs-game-audio/SKILL.md) / [sfx.md](skills/tonejs-game-audio/references/sfx.md) / [reference.md](skills/tonejs-game-audio/references/reference.md) / [constants.mjs](skills/tonejs-game-audio/assets/constants.mjs)）：`constants.mjs` に未収録の音現象を作る際、参照音解析だけでなく「ネット上の公開音響資料・規格・論文から周波数帯・Q値・遅延・統計分布を調べて定数化してから合成する」ルートを明文化しました。
 
 ## v0.13.1　公開音響定数の拡充・機械音のノイズ解消・風/炎/波の再設計
 
