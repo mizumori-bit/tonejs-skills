@@ -1,8 +1,15 @@
-# tonejs-skills　v0.11.1
+# tonejs-skills　v0.12.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.12.0　機械音・回転体・駆動系の連続合成
+
+回転数・負荷・トルク・加減速・クリアランス・摩耗を途切れなく連続追従する機械音モジュールを追加しました。
+
+- **連続機械音エンジン**（[mechanical.mjs](skills/tonejs-game-audio/assets/mechanical.mjs)）：9 機構（`motor` / `servo` / `gear` / `bearing` / `hydraulic` / `pneumatic` / `ratchet` / `turbine` / `structure`）。サンプル単位のパラメータースムージングと連続位相積分により、`rpm` や `load` の急変時にもクリックや音切れが発生しません。事前合成（`synthesizeMechanical` ＋時間カーブ）とリアルタイム合成の両方に対応。
+- **AudioWorklet ラッパー＆設計ガイド**（[mechanical-worklet.mjs](skills/tonejs-game-audio/assets/mechanical-worklet.mjs) / [mechanical.md](skills/tonejs-game-audio/references/mechanical.md)）：Tone.js コンテキスト上の `AudioWorkletNode` へ接続して低遅延・低負荷の連続駆動が可能。
 
 ## v0.11.1　聴感フィードバック反映（残差のガラス響き除去・過渡音の硬さ依存調整）
 

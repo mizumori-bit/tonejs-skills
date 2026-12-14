@@ -5,6 +5,7 @@ import {LAYERS,validateRecipe,createPipeline} from './skills/tonejs-game-audio/a
 import {synthesizeTransient,transientLayer} from './skills/tonejs-game-audio/assets/transient.mjs'
 import {residualPresets,synthesizeResidual,residualLayer} from './skills/tonejs-game-audio/assets/residual.mjs'
 import {deriveModes,createModalBody,coupledCollision,modalLayer} from './skills/tonejs-game-audio/assets/modal.mjs'
+import {mechanicalTypes,createMechanicalEngine,synthesizeMechanical,mechanicalLayer} from './skills/tonejs-game-audio/assets/mechanical.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -482,4 +483,33 @@ const realismOut=realismPipe.render({
 assert(realismOut.trace.length===5 && realismOut.metrics.peak<=.66001 && realismOut.metrics.seam===0,'v0.11.0 9-layer integration')
 for(const bad of [()=>deriveModes({material:'unobtainium'}),()=>deriveModes({shape:'sphere'}),()=>coupledCollision({coupling:.9})]){
  let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid modal input')
+}
+
+// v0.12.0 continuous mechanical sound synthesis (all 9 mechanisms + glitch-free sweep)
+for(const mechanism of mechanicalTypes){
+ const st=synthesizeMechanical({mechanism,rpm:1800,load:.7,torque:.65,clearance:.18,wear:.2,durationSec:.25,seed:42})
+ const m=meterStereo(st)
+ assert(m.rms>.003 && m.peak<=.7 && m.seam===0,'mechanical render '+mechanism)
+}
+// Continuous rpm/load jump across consecutive 128-sample blocks must stay glitch-free (no step jump)
+const eng=createMechanicalEngine({mechanism:'motor',rpm:600,load:.2,torque:.3,clearance:.15,wear:.15,seed:42})
+const b1L=new Float32Array(256),b1R=new Float32Array(256),b2L=new Float32Array(256),b2R=new Float32Array(256)
+eng.process(b1L,b1R)
+eng.setParams({rpm:4200,load:.95,torque:.9,acceleration:.8})
+eng.process(b2L,b2R)
+assert(Math.abs(b2L[0]-b1L[255])<.25 && Number.isFinite(b2L[255]),'continuous smooth transition across rpm/load jump')
+const swept=synthesizeMechanical({
+ mechanism:'servo',rpm:400,load:.5,durationSec:.4,seed:42,
+ curve:(_t,u)=>({rpm:400+2800*u,acceleration:u<.5?.6:-.6})
+})
+const sweptAgain=synthesizeMechanical({
+ mechanism:'servo',rpm:400,load:.5,durationSec:.4,seed:42,
+ curve:(_t,u)=>({rpm:400+2800*u,acceleration:u<.5?.6:-.6})
+})
+assert(swept[0].every((v,i)=>v===sweptAgain[0][i]),'mechanical curve determinism')
+const mechPipe=createPipeline({excitation:mechanicalLayer,mixing:({stereo,params})=>finalizeStereoSe(stereo,params)})
+const mechOut=mechPipe.render({id:'gear-box',durationSec:.3,seed:9,layers:{excitation:{mechanism:'gear',rpm:2100,teeth:24,clearance:.2},mixing:{targetPeak:.6,maxRms:.16}}})
+assert(mechOut.metrics.peak<=.60001 && mechOut.metrics.seam===0,'mechanical pipeline integration')
+for(const bad of [()=>createMechanicalEngine({mechanism:'laser'}),()=>createMechanicalEngine({rpm:-10}),()=>createMechanicalEngine({teeth:2}),()=>synthesizeMechanical({durationSec:0})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid mechanical input')
 }

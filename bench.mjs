@@ -12,6 +12,7 @@ import { createPipeline } from './skills/tonejs-game-audio/assets/pipeline.mjs'
 import { transientLayer } from './skills/tonejs-game-audio/assets/transient.mjs'
 import { modalLayer } from './skills/tonejs-game-audio/assets/modal.mjs'
 import { residualLayer } from './skills/tonejs-game-audio/assets/residual.mjs'
+import { synthesizeMechanical } from './skills/tonejs-game-audio/assets/mechanical.mjs'
 
 const assetsDir = new URL('./skills/tonejs-game-audio/assets/', import.meta.url)
 const files = readdirSync(assetsDir).filter(f => f.endsWith('.mjs')).sort()
@@ -44,7 +45,11 @@ const presets = [
       residual: { preset: 'stone_grit', durationSec: .55, gain: .48, stereoWidth: .65 },
       propagation: {}, mixing: {}
     }}).stereo
-  }}
+  }},
+  { name: 'v012:servo_spinup', recipe: { mechanism: 'servo', rpm: 1800, load: .72, torque: .65, durationSec: 1.2 }, run: () => synthesizeMechanical({
+    mechanism: 'servo', rpm: 400, load: .55, torque: .65, size: 1.1, mass: 35, damping: .3, clearance: .14, wear: .18, durationSec: 1.2,
+    curve: (_t, u) => ({ rpm: 400 + 2600 * Math.sin(Math.PI * u), acceleration: Math.cos(Math.PI * u) })
+  })}
 ]
 
 const benchRows = []
@@ -80,7 +85,7 @@ for (const p of presets) {
   })
 }
 
-console.log('=== tonejs-skills v0.11.0 Footprint & Generation Benchmark ===\n')
+console.log('=== tonejs-skills v0.12.0 Footprint & Generation Benchmark ===\n')
 console.log(`Core DSP modules (${files.length - 1} files, excl. palette.mjs): ${(coreRaw / 1024).toFixed(1)} KB raw / ${(coreGz / 1024).toFixed(1)} KB gzip`)
 console.log(`Optional palette.mjs (303 CC0 presets)           : ${(catalogRaw / 1024).toFixed(1)} KB raw / ${(catalogGz / 1024).toFixed(1)} KB gzip`)
 console.log('\n--- Per-Preset Synthesis Metrics ---')
