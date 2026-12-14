@@ -19,7 +19,7 @@ button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.
 <p>戦闘では次の小節から1拍かけてリズムが加わります。</p></section>
 <section><h2>02　効果音</h2><div id="pads"></div></section>
 <section><h2>03　WAV 書き出し</h2><select aria-label="音源"></select><button id="save">保存</button>
-<details><summary>測定値とループ検査</summary><pre></pre></details></section></main>
+<button id="test">36秒の負荷試験</button><details><summary>測定値とループ検査</summary><pre></pre></details></section></main>
 <script src="/Tone.js"></script>
 <script type="module">
 import {prepare,createGame} from './game.mjs'
@@ -62,6 +62,24 @@ for(const key of ['calm','battle']) $('#'+key).onclick=()=>{
   status.value=key==='battle'?'戦闘を指定':'探索を指定'
 }
 $('#stop').onclick=()=>{game?.dispose();game=null;status.value='停止'}
+$('#test').onclick=async()=>{
+  $('#test').disabled=true
+  try {
+    const off=new OfflineAudioContext(1,44100*36,44100)
+    const trial=createGame(off,bank)
+    trial.start()
+    trial.battle(true)
+    const accepted=['impact','dash','step','deny','accept','back','focus'].map(k=>trial.se(k))
+    const x=(await off.startRendering()).getChannelData(0)
+    const stats=measure(x),tail=measure(x.slice(-44100))
+    const ok=accepted.join()==='true,true,true,true,true,true,false' &&
+      stats.peak<.9 && tail.rms>.0001 && wav(x).length===3175244
+    $('pre').textContent=JSON.stringify({ok,accepted,stats,tail},null,2)+'\n'+$('pre').textContent
+    $('details').open=true
+    status.value=ok?'負荷試験合格':'負荷試験の測定値を確認してください'
+  } catch(e){status.value=e.message}
+  finally {$('#test').disabled=false}
+}
 $('#save').onclick=()=>{
   const key=$('select').value, a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob([wav(files.get(key))],{type:'audio/wav'}))
