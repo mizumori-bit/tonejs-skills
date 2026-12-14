@@ -2,6 +2,9 @@ import {materials,motions,materialPlan,materialSound} from './skills/tonejs-game
 import {stereoRooms,voiceModes,createStereo,mixMonoPan,mixPanSweep,applyLoopReverb,applyOneShotReverb,applyPingPongDelay,shapeStereoTone,finalizeStereoSe,meterStereo,stereoToAudioBuffer,synthVoiceStereo,pluckHarp} from './skills/tonejs-game-audio/assets/stereo.mjs'
 import {PROVENANCE,acousticConstants,getConstant,listConstants,validateConstants,barModeFreqs,airAbsorptionDbPer100m,sabineRt60,minnaertFreqHz} from './skills/tonejs-game-audio/assets/constants.mjs'
 import {LAYERS,validateRecipe,createPipeline} from './skills/tonejs-game-audio/assets/pipeline.mjs'
+import {synthesizeTransient,transientLayer} from './skills/tonejs-game-audio/assets/transient.mjs'
+import {residualPresets,synthesizeResidual,residualLayer} from './skills/tonejs-game-audio/assets/residual.mjs'
+import {deriveModes,createModalBody,coupledCollision,modalLayer} from './skills/tonejs-game-audio/assets/modal.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -416,4 +419,67 @@ for(const bad of [
  let failed=false
  try{bad()}catch(e){failed=e instanceof RangeError}
  assert(failed,'reject invalid pipeline recipe')
+}
+
+// v0.11.0 transient, procedural residual and advanced coupled modal synthesis
+const trSoft=synthesizeTransient({velocity:.25,hardness:.8,seed:5})
+const trHard=synthesizeTransient({velocity:.92,hardness:.8,seed:5})
+const trSame=synthesizeTransient({velocity:.92,hardness:.8,seed:5})
+assert(measure(trHard).rms>measure(trSoft).rms && trHard.at(-1)===0 && trHard[0]===0,'transient velocity & fade')
+assert(trHard.every((v,i)=>v===trSame[i]),'transient determinism')
+assert(synthesizeTransient({velocity:0}).every(v=>v===0),'zero velocity transient')
+for(const bad of [()=>synthesizeTransient({velocity:2}),()=>synthesizeTransient({microHits:0}),()=>synthesizeTransient({hardness:-1})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid transient')
+}
+
+for(const preset of Object.keys(residualPresets)){
+ const monoR=synthesizeResidual({preset,durationSec:.25,seed:7})
+ assert(measure(monoR).first>=0 && monoR[0]===0 && monoR.at(-1)===0,'residual mono '+preset)
+ const stR=synthesizeResidual({preset,durationSec:.25,stereoWidth:.75,seed:7})
+ const sm=meterStereo(stR)
+ assert(sm.rms>.001 && sm.correlation<.85 && sm.seam===0,'residual stereo '+preset)
+}
+const resA=synthesizeResidual({preset:'stone_grit',durationSec:.2,seed:1})
+const resB=synthesizeResidual({preset:'stone_grit',durationSec:.2,seed:2})
+assert(resA.some((v,i)=>v!==resB[i]),'residual seed variation')
+for(const bad of [()=>synthesizeResidual({preset:'none'}),()=>synthesizeResidual({density:2})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid residual')
+}
+
+const shortBar=deriveModes({material:'steel',shape:'bar',boundary:'free-free',lengthM:.2,thicknessM:.008})
+const longBar=deriveModes({material:'steel',shape:'bar',boundary:'free-free',lengthM:.55,thicknessM:.008})
+const clampedBar=deriveModes({material:'steel',shape:'bar',boundary:'clamped-free',lengthM:.2,thicknessM:.008})
+assert(longBar.fundamentalHz<shortBar.fundamentalHz,'longer bar lowers fundamental')
+assert(clampedBar.fundamentalHz<shortBar.fundamentalHz,'clamped-free lowers fundamental vs free-free')
+
+const bodyRing=createModalBody({material:'brass',shape:'shell',lengthM:.12,thicknessM:.004,damping:.08,seed:3})
+const doubleHit=bodyRing.renderStrikes([{atSec:0,velocity:.7},{atSec:.045,velocity:.65}],.35)
+assert(measure(doubleHit).first>=0 && doubleHit.at(-1)===0,'stateful re-excitation')
+
+const pairZero=coupledCollision({coupling:0,strikerPan:-.5,targetPan:.5,durationSec:.3,seed:9})
+const pairCoupled=coupledCollision({coupling:.35,strikerPan:-.5,targetPan:.5,durationSec:.3,seed:9})
+assert(measure(pairCoupled.strikerPcm).rms>.001 && measure(pairCoupled.targetPcm).rms>.001,'both bodies resonate')
+assert(pairCoupled.targetPcm.some((v,i)=>Math.abs(v-pairZero.targetPcm[i])>1e-5),'coupling transfers striker energy')
+assert(meterStereo(pairCoupled.stereo).correlation<.99,'two-body stereo separation')
+
+const realismPipe=createPipeline({
+ transient:transientLayer,
+ resonator:modalLayer,
+ residual:residualLayer,
+ propagation:({stereo,params})=>applyOneShotReverb(stereo,params.room??'open',params.send??.35,.25),
+ mixing:({stereo,params})=>finalizeStereoSe(stereo,params)
+})
+const realismOut=realismPipe.render({
+ id:'steel-on-concrete',durationSec:.5,seed:14,
+ layers:{
+  transient:{velocity:.88,hardness:.9,roughness:.4,microHits:4,gain:.8},
+  resonator:{striker:{material:'steel',shape:'bar',lengthM:.24,thicknessM:.009},target:{material:'concrete',shape:'plate',lengthM:.9,thicknessM:.06},coupling:.24},
+  residual:{preset:'stone_grit',durationSec:.42,gain:.48,stereoWidth:.65},
+  propagation:{room:'open',send:.32},
+  mixing:{targetPeak:.66,maxRms:.15}
+ }
+},{inspect:true})
+assert(realismOut.trace.length===5 && realismOut.metrics.peak<=.66001 && realismOut.metrics.seam===0,'v0.11.0 9-layer integration')
+for(const bad of [()=>deriveModes({material:'unobtainium'}),()=>deriveModes({shape:'sphere'}),()=>coupledCollision({coupling:.9})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid modal input')
 }

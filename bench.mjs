@@ -8,6 +8,10 @@ import { materialSound } from './skills/tonejs-game-audio/assets/materials.mjs'
 import { contact, landingDefaults } from './skills/tonejs-game-audio/assets/contact.mjs'
 import { metal } from './skills/tonejs-game-audio/assets/metal.mjs'
 import { synthVoiceStereo, pluckHarp, applyOneShotReverb, finalizeStereoSe } from './skills/tonejs-game-audio/assets/stereo.mjs'
+import { createPipeline } from './skills/tonejs-game-audio/assets/pipeline.mjs'
+import { transientLayer } from './skills/tonejs-game-audio/assets/transient.mjs'
+import { modalLayer } from './skills/tonejs-game-audio/assets/modal.mjs'
+import { residualLayer } from './skills/tonejs-game-audio/assets/residual.mjs'
 
 const assetsDir = new URL('./skills/tonejs-game-audio/assets/', import.meta.url)
 const files = readdirSync(assetsDir).filter(f => f.endsWith('.mjs')).sort()
@@ -31,7 +35,16 @@ const presets = [
     const h = pluckHarp(523.25, .55, .85, 31)
     return finalizeStereoSe(applyOneShotReverb([h, h.slice()], 'open', .35, .45))
   }},
-  { name: 'stereo:brass_note', recipe: { hz: 440, length: .6, mode: 'brass' }, run: () => synthVoiceStereo({ hz: 440, length: .6, mode: 'brass', seed: 9 }) }
+  { name: 'stereo:brass_note', recipe: { hz: 440, length: .6, mode: 'brass' }, run: () => synthVoiceStereo({ hz: 440, length: .6, mode: 'brass', seed: 9 }) },
+  { name: 'v011:steel_on_stone', recipe: { id: 'steel-stone', durationSec: .95, seed: 7, layers: { transient: { velocity: .85, hardness: .9 }, resonator: { striker: { material: 'steel', shape: 'bar', lengthM: .24, thicknessM: .009 }, target: { material: 'concrete', shape: 'plate', lengthM: .9, thicknessM: .06 }, coupling: .24 }, residual: { preset: 'stone_grit', gain: .48 } } }, run: () => {
+    const p = createPipeline({ transient: transientLayer, resonator: modalLayer, residual: residualLayer, propagation: ({ stereo }) => applyOneShotReverb(stereo, 'open', .32, .35), mixing: ({ stereo }) => finalizeStereoSe(stereo, { targetPeak: .68, maxRms: .15 }) })
+    return p.render({ id: 'steel-stone', durationSec: .95, seed: 7, layers: {
+      transient: { velocity: .85, hardness: .9, roughness: .42, microHits: 4, gain: .82 },
+      resonator: { striker: { material: 'steel', shape: 'bar', lengthM: .24, thicknessM: .009 }, target: { material: 'concrete', shape: 'plate', lengthM: .9, thicknessM: .06 }, coupling: .24 },
+      residual: { preset: 'stone_grit', durationSec: .55, gain: .48, stereoWidth: .65 },
+      propagation: {}, mixing: {}
+    }}).stereo
+  }}
 ]
 
 const benchRows = []
@@ -67,7 +80,7 @@ for (const p of presets) {
   })
 }
 
-console.log('=== tonejs-skills v0.10.0 Footprint & Generation Benchmark ===\n')
+console.log('=== tonejs-skills v0.11.0 Footprint & Generation Benchmark ===\n')
 console.log(`Core DSP modules (${files.length - 1} files, excl. palette.mjs): ${(coreRaw / 1024).toFixed(1)} KB raw / ${(coreGz / 1024).toFixed(1)} KB gzip`)
 console.log(`Optional palette.mjs (303 CC0 presets)           : ${(catalogRaw / 1024).toFixed(1)} KB raw / ${(catalogGz / 1024).toFixed(1)} KB gzip`)
 console.log('\n--- Per-Preset Synthesis Metrics ---')

@@ -46,3 +46,12 @@ game.se の第3引数は再生ゲイン。1を上限とし、0以下は無音。
 - 機械の動きに合わせる場合、assets/contact.mjs の mechanisms で二次接触、低音の沈み込み、サスペンション、排気、復帰の順に時刻を合わせる。音を全部同時に置かない。
 - 速度の比較には未補正音を使用する。RMSを揃える比較は音色の確認に限る。ゲーム内の距離減衰と強さの両方が働く場面でも短い接触を聞き取れるか確認する。
 - 形状・剛性を実測して固有値を求めるモデルではない。材質名はゲーム制作用の音色例。bounce の反発係数も演出用。実在の材料の同定や物理計測に使わない。
+
+## 高度モーダル・過渡音・残差の統合（v0.11.0）
+
+単一材質の接触以上に「実録音らしい立ち上がり・2物体の衝突・非周期の擦れや微細粒子」が要る場合は、`assets/modal.mjs`・`assets/transient.mjs`・`assets/residual.mjs` を `assets/pipeline.mjs` 上で組み合わせる。
+
+- **形状・境界条件からの共振導出（`modal.mjs`）**：`deriveModes({ material, shape, boundary, lengthM, thicknessM, damping })` で `constants.mjs` の音速・内部損失・Euler-Bernoulli／Bessel 比から固有振動数・モード別減衰・音響放射効率を算出する。
+- **2体結合衝突と振動残留中の再接触**：`coupledCollision({ striker, target, strikes, coupling })` は打撃側と被接触側の双方を同時に共振させ、結合エネルギー伝達を模擬する。`createModalBody().renderStrikes(strikes)` は前打の位相と余韻を保ったまま次の接触で再励起できる。
+- **過渡音（`transient.mjs`）**：0〜35 ms の接触圧力パルス・速度依存の広帯域バースト・非対称包絡・微細マルチインパクトを共振と独立に調整する。
+- **非周期残差（`residual.mjs`）**：4帯域の時間変化スペクトル包絡、ポアソン分布の疎なマイクロイベントと密なフラクタル（1/f）ノイズの連続混合、多時間スケール変調で「単調なホワイトノイズ」に頼らない有機的質感を与える。`pipeline.mjs` の `bypass` で各層の効き目を単独比較できる。

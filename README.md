@@ -1,8 +1,16 @@
-# tonejs-skills　v0.10.0
+# tonejs-skills　v0.11.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.11.0　過渡音・非周期残差・2体結合モーダル合成
+
+「整っているが合成音っぽい」壁を超えるため、立ち上がり・非周期成分・物理共振の3大コアを新規実装しました。いずれも `pipeline.mjs` の9層アーキテクチャへ直接接続でき、層単位でのバイパス比較が可能です。
+
+- **過渡音合成**（[transient.mjs](skills/tonejs-game-audio/assets/transient.mjs)）：接触速度・硬さ・粗さから非対称接触パルス、局所加速度バースト、高域の急速減衰、サブミリ秒の多段マイクロインパクトを生成。
+- **プロシージャル残差合成**（[residual.mjs](skills/tonejs-game-audio/assets/residual.mjs)）：4帯域の時間変化スペクトル包絡、ポアソン分布の疎なマイクロイベントと密な 1/f フラクタルノイズの連続混合、3時間スケール変調、微小ピッチドリフト（5プリセット：`stone_grit` / `metallic_shimmer` / `wood_creak` / `air_turbulence` / `debris_settle`）。
+- **高度モーダル合成**（[modal.mjs](skills/tonejs-game-audio/assets/modal.mjs)）：`constants.mjs` の物性定数と形状・寸法・境界条件（自由端/固定端/単純支持）から固有振動・モード別減衰・放射効率を導出。**振動残留中の再接触**と**打撃側×被接触側の2体結合共振（`coupledCollision`）**に対応。
 
 ## v0.10.0　調整済み音響定数ライブラリ・9層共通アーキテクチャ・容量ベンチマーク
 
