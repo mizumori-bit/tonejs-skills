@@ -1,8 +1,16 @@
-# tonejs-skills　v0.13.0
+# tonejs-skills　v0.13.1
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.13.1　公開音響定数の拡充・機械音のノイズ解消・風/炎/波の再設計
+
+実機試聴フィードバックと公開音響資料（ISO 354 / ASTM C423 吸音率、Andy Farnell *Designing Sound*、Sound Design Toolkit）を反映しました。
+
+- **公開音響定数の拡充**（[constants.mjs](skills/tonejs-game-audio/assets/constants.mjs) / [RESEARCH.md](RESEARCH.md)）：8 材質（平滑コンクリート・煉瓦・木床・合板・ガラス・厚手カーペット・水面・新雪）の 125〜4000 Hz オクターブ帯域吸音率と補間関数 `surfaceAbsorptionAtHz()`、および風共振帯域・Q 値・炎ラッピング／クラックル帯域・波周期・べき乗則破砕指数を追加。
+- **風・突風・炎・波の再設計**（[fluid.mjs](skills/tonejs-game-audio/assets/fluid.mjs)）：`wind` / `gust` はブロワー／ドライヤー感の原因だった常時 1〜4 kHz ノイズを廃し、35〜145 Hz の気圧バフェッティング＋120〜760 Hz の高 Q（5.8/8.8）デュアル共振うなり＋突風ピーク時のみの微かな葉擦れへ刷新。`fire` は 30〜115 Hz の間欠炎ラッピング＋べき乗則振幅分布の高 Q 木材パチパチ音へ、`waves` は 5.5〜7.5 秒の実スケール周期（うねり→砕波→引き波の泡＋微細 Minnaert 気泡）へ刷新。
+- **機械音のザザ音・スパイク対策**（[mechanical.mjs](skills/tonejs-game-audio/assets/mechanical.mjs)）：油圧キャビテーションおよびラチェット／構造ガタつきインパルスを帯域制限し、ソフト飽和ドライブを抑えてクリップ感を解消。
 
 ## v0.13.0　2材質ペア摩擦（Stick-slip）と流体・自然環境音
 

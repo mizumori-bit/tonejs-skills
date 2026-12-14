@@ -112,3 +112,11 @@
   - Aeroacoustics / Minnaert 気泡共振（`f·R ≈ 3.26 Hz·m`）・Strouhal 渦鳴り（`St ≈ 0.20`）
   - ISO 9613-1 空気吸収減衰（20℃・50% RH 基準の周波数別 dB/100m）と Sabine 残響式（`0.161·V/A`）
 - **実行時アーキテクチャ方針**：3D FDTD は実行時の計算負荷が大きいためオフライン研究・定数検証に留め、実行時は **9層共通パイプライン（`assets/pipeline.mjs`）** によるモーダル＋過渡音＋残差＋FDN 空間合成を採用する。HRTF はデータ容量ゼロで使える Web Audio 標準 `PannerNode({ panningModel: 'HRTF' })` を優先する。
+
+## v0.13.1 文献定数の照合と流体・機械音モデル改訂
+
+- **建築・屋外表面のオクターブ帯域別吸音率（ISO 354 / ASTM C423 準拠）**：コンクリート・レンガ・木床・薄合板・板ガラス・厚手カーペット・水面・新雪の 6 帯域（125〜4000 Hz）を `constants.mjs`（`surface.absorption.*` / `surfaceAbsorptionAtHz`）へ収録。
+- **Andy Farnell『Designing Sound』（MIT Press）および Sound Design Toolkit（SDT）照合**：
+  - **風・突風**：低 Q（0.95）で 1〜4 kHz を常時鳴らすとドライヤー／ブロワー音になるため、①低域の空気圧うねり（35〜145 Hz）＋②高 Q（5〜11）の細い共振フィルタによる 120〜760 Hz の緩やかなスイープへ改訂。
+  - **炎**：30〜115 Hz の断続的な炎の揺らめき（Lapping）＋控えめな樹液ヒス（1.6〜4.8 kHz）＋べき乗則（Power-law）の振幅差を持つ 2.8〜8.8 kHz 高 Q 木繊維クラックルへ分離。
+  - **波**：5.5〜8 秒の実海周期で低域水塊うねり → 砕け波ピーク → 引き波の泡立ち＆微小 Minnaert 気泡へ構成を刷新。

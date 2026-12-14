@@ -89,10 +89,11 @@ for (const p of presets) {
   })
 }
 
-console.log('=== tonejs-skills v0.13.0 Footprint & Generation Benchmark ===\n')
+const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+console.log(`=== tonejs-skills v${pkgVersion} Footprint & Generation Benchmark ===\n`)
 console.log(`Core DSP modules (${files.length - 1} files, excl. palette.mjs): ${(coreRaw / 1024).toFixed(1)} KB raw / ${(coreGz / 1024).toFixed(1)} KB gzip`)
 console.log(`Optional palette.mjs (303 CC0 presets)           : ${(catalogRaw / 1024).toFixed(1)} KB raw / ${(catalogGz / 1024).toFixed(1)} KB gzip`)
 console.log('\n--- Per-Preset Synthesis Metrics ---')
 console.table(benchRows)
-console.log(`Total 5 presets: recipes = ${totalRecipeBytes} B | PCM RAM = ${(totalPcmBytes / 1024).toFixed(1)} KB | Total audio = ${totalDurationSec.toFixed(2)} s`)
+console.log(`Total ${benchRows.length} presets: recipes = ${totalRecipeBytes} B | PCM RAM = ${(totalPcmBytes / 1024).toFixed(1)} KB | Total audio = ${totalDurationSec.toFixed(2)} s`)
 console.log(`Equivalent 16-bit WAV = ${(benchRows.reduce((a, r) => a + r.wav16KB, 0)).toFixed(1)} KB | Estimated 96kbps OGG = ${(benchRows.reduce((a, r) => a + r.ogg96KB, 0)).toFixed(1)} KB`)

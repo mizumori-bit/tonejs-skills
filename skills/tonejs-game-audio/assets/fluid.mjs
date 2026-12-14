@@ -82,14 +82,25 @@ export function synthesizeFluid(options = {}) {
   const randR = rng(o.seed * 521 + 41)
   const randEv = rng(o.seed * 883 + 97)
   const strouhal = getConstant('fluid.strouhal_cylinder').value
+  const [windLoHz, windHiHz] = getConstant('fluid.wind_resonance_hz').value
+  const [windQLo, windQHi] = getConstant('fluid.wind_resonance_q').value
+  const [fireLapLo, fireLapHi] = getConstant('fluid.fire_lapping_hz').value
+  const [fireCrkLo, fireCrkHi] = getConstant('fluid.fire_crackle_hz').value
+  const wavePeriodRef = getConstant('fluid.wave_period_sec').value
+  const powerAlpha = getConstant('fracture.powerlaw_exponent').value
 
   const bp1L = makeBandpass(.95), bp1R = makeBandpass(.95)
   const bp2L = makeBandpass(1.6), bp2R = makeBandpass(1.6)
-  const bpWhistle = makeBandpass(7.5)
-  const lpLow = pole(180)
+  // High-Q resonant filters for outdoor wind howling (Farnell Designing Sound, Q = 5..11)
+  const bpWind1L = makeBandpass(windQLo + .8), bpWind1R = makeBandpass(windQLo + .8)
+  const bpWind2L = makeBandpass(Math.min(windQHi, 8.8)), bpWind2R = makeBandpass(Math.min(windQHi, 8.8))
+  const bpWhistle = makeBandpass(8.5)
+  const lpLow = pole(150)
+  const lpSub = pole(fireLapHi)
   const hpDc = pole(22)
 
-  let eddy1 = 0, eddy2 = 0, panDrift = 0, lowL = 0, lowR = 0
+  let eddy1 = 0, eddy2 = 0, eddyR = 0, panDrift = 0
+  let lowL = 0, lowR = 0, subL = 0, subR = 0, lapWalk = 0
   let vPhase = 0, dcL = 0, dcR = 0
   const ph1 = randL() * TAU, ph2 = randR() * TAU
 
@@ -146,23 +157,47 @@ export function synthesizeFluid(options = {}) {
       mixMonoPan([L, R], tick, t, (.14 + .28 * randEv()) * o.intensity, pan)
     }
   } else if (o.type === 'fire') {
-    // Stochastic ember pops and wood crackles across stereo space.
-    const popRate = 6 + 26 * o.intensity
-    const count = Math.min(180, Math.ceil(popRate * o.durationSec))
-    let t = .01
-    for (let k = 0; k < count && t < o.durationSec - .03; k++) {
+    // Farnell / SDT fire crackles: Poisson-timed ultra-short high-Q wood-fiber snaps
+    // with power-law amplitude distribution (many tiny ticks + occasional loud sharp POP!).
+    const popRate = 12 + 44 * o.intensity
+    const count = Math.min(280, Math.ceil(popRate * o.durationSec))
+    let t = .008
+    for (let k = 0; k < count && t < o.durationSec - .02; k++) {
       t += -Math.log(Math.max(1e-4, randEv())) / popRate
-      if (t >= o.durationSec - .02) break
-      const len = Math.round((.003 + .009 * randEv()) * SR)
+      if (t >= o.durationSec - .015) break
+      // Power-law amplitude: most crackles are delicate, rare ones snap sharply.
+      const uPow = Math.max(.025, randEv())
+      const amp = Math.min(1.15, .10 * (uPow ** (-1 / powerAlpha))) * o.intensity
+      const decay = .00045 + .0016 * (randEv() ** 1.4)
+      const len = Math.max(24, Math.round(decay * 7 * SR))
       const pop = new Float32Array(len)
-      const hp = pole(1400 + 4200 * randEv())
-      let s = 0
+      const snapHz = fireCrkLo + (fireCrkHi - fireCrkLo) * randEv()
+      const bpSnap = makeBandpass(3.2 + 2.5 * randEv())
       for (let j = 0; j < len; j++) {
         const w = randEv() * 2 - 1
-        s += hp * (w - s)
-        pop[j] = (w - s) * Math.min(1, j / 3) * Math.exp(-j / (.0014 * SR))
+        const env = Math.min(1, j / 2) * Math.exp(-(j / SR) / decay)
+        pop[j] = bpSnap(w, snapHz) * env * 2.4
       }
-      mixMonoPan([L, R], pop, t, (.22 + .55 * randEv()) * o.intensity, (randEv() * 2 - 1) * o.stereoWidth)
+      mixMonoPan([L, R], pop, t, amp, (randEv() * 2 - 1) * o.stereoWidth)
+    }
+  } else if (o.type === 'waves') {
+    // Receding shoreline wash foam & delicate Minnaert micro-bubbles after each wave crest.
+    const period = Math.max(3.2, Math.min(wavePeriodRef * 1.15, wavePeriodRef * (.82 + .35 * o.size)))
+    const waveCount = Math.ceil(o.durationSec / period) + 1
+    for (let wIdx = 0; wIdx < waveCount; wIdx++) {
+      const washStart = wIdx * period + period * .36
+      const washEnd = Math.min(o.durationSec - .05, washStart + period * .46)
+      if (washStart >= o.durationSec - .05) break
+      const fizzRate = 28 + 62 * o.intensity
+      let t = washStart
+      for (let k = 0; k < 140 && t < washEnd; k++) {
+        t += -Math.log(Math.max(1e-4, randEv())) / fizzRate
+        if (t >= washEnd) break
+        const uW = (t - washStart) / Math.max(.1, washEnd - washStart)
+        const radiusM = .00075 + .0018 * (randEv() ** 1.7)
+        const gain = .11 * Math.sin(Math.PI * uW) * (.4 + .6 * randEv()) * o.intensity
+        addMinnaertBubble([L, R], t, radiusM, gain, (randEv() * 2 - 1) * o.stereoWidth, randEv)
+      }
     }
   }
 
@@ -175,42 +210,58 @@ export function synthesizeFluid(options = {}) {
       const wR = randR() * 2 - 1
 
       // Multi-timescale turbulent eddy walk (avoids static noise monotony).
-      eddy1 += .00022 * (wL * 4.5 - eddy1)
-      eddy2 += .0014 * (wR * 3.0 - eddy2)
-      panDrift += .00015 * (wL * 2.5 - panDrift)
-      const slowWave = .5 + .5 * Math.sin(TAU * (.28 + .25 * o.turbulence) * t + ph1 + 1.4 * eddy1)
-      const medWave = .5 + .5 * Math.sin(TAU * (1.35 + 1.8 * o.turbulence) * t + ph2 + .9 * eddy2)
+      eddy1 += .00014 * (wL * 4.8 - eddy1)
+      eddyR += .00016 * (wR * 4.8 - eddyR)
+      eddy2 += .0012 * (wR * 3.0 - eddy2)
+      panDrift += .00012 * (wL * 2.5 - panDrift)
+      const slowWave = .5 + .5 * Math.sin(TAU * (.18 + .20 * o.turbulence) * t + ph1 + 1.5 * eddy1)
+      const medWave = .5 + .5 * Math.sin(TAU * (1.05 + 1.4 * o.turbulence) * t + ph2 + .9 * eddy2)
       const edgeFade = Math.min(1, u / .05) * Math.min(1, (1 - u) / .08)
 
       let yL = 0, yR = 0
 
       if (o.type === 'wind' || o.type === 'gust' || o.type === 'vortex') {
+        // Farnell outdoor wind: deep low-frequency pressure buffeting (35-145 Hz) +
+        // high-Q resonant howling sweeping 120-760 Hz (eliminates hairdryer 1-4 kHz constant hiss).
         const gustEnv = o.type === 'gust'
-          ? (Math.sin(Math.PI * u) ** 1.35) * (.55 + .45 * medWave)
-          : (.35 + .65 * slowWave) * (.72 + .28 * medWave)
-        const vFlow = (.35 + .65 * o.intensity) * (.45 + .85 * gustEnv)
-        const fBase = (240 + 980 * vFlow) / Math.sqrt(o.size)
-        const fTop = Math.min(5800, fBase * (2.4 + 1.4 * o.turbulence))
+          ? (Math.sin(Math.PI * u) ** 1.45) * (.58 + .42 * slowWave)
+          : (.28 + .72 * slowWave) * (.76 + .24 * medWave)
+        const vFlow = (.30 + .70 * o.intensity) * (.38 + .85 * gustEnv)
 
-        const b1L = bp1L(wL, fBase) * .65
-        const b1R = bp1R(wR, fBase * 1.07) * .65
-        const b2L = bp2L(wL, fTop) * .42 * vFlow
-        const b2R = bp2R(wR, fTop * .94) * .42 * vFlow
+        // 1. Open-air sub-pressure buffeting (cascaded lowpass brown-like bed).
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        const buffetL = subL * 2.8 * (.45 + .55 * gustEnv)
+        const buffetR = subR * 2.8 * (.45 + .55 * gustEnv)
 
-        // Strouhal Aeolian vortex shedding tone (f = St * v / d).
-        const windSpeedMs = 4 + 22 * vFlow
-        const diameterM = .008 * o.size
-        const fVortex = Math.max(180, Math.min(3400, strouhal * windSpeedMs / diameterM))
+        // 2. Dual independent high-Q resonant wind sweeps in [120..760 Hz].
+        const spanHz = windHiHz - windLoHz
+        const f1L = Math.max(95, (windLoHz + spanHz * Math.min(1, .18 + .65 * vFlow + .16 * eddy1)) / Math.sqrt(o.size))
+        const f1R = Math.max(95, (windLoHz + spanHz * Math.min(1, .22 + .62 * vFlow + .16 * eddyR)) / Math.sqrt(o.size))
+        const f2L = Math.min(920, f1L * (1.42 + .22 * o.turbulence))
+        const f2R = Math.min(920, f1R * (1.36 + .22 * o.turbulence))
+
+        const howlL = (bpWind1L(wL, f1L) * 1.45 + bpWind2L(wL, f2L) * .85 * vFlow) * gustEnv
+        const howlR = (bpWind1R(wR, f1R) * 1.45 + bpWind2R(wR, f2R) * .85 * vFlow) * gustEnv
+
+        // 3. Delicate foliage/air whisper ONLY blooming during gust peaks (zero constant blower noise).
+        const leafGate = (gustEnv ** 2.4) * o.intensity * .14
+        const leafL = bp2L(wL, 2600 + 900 * vFlow) * leafGate
+        const leafR = bp2R(wR, 2850 + 900 * vFlow) * leafGate
+
+        // 4. Strouhal Aeolian vortex shedding tone (strong on 'vortex', subtle on gust peaks).
+        const windSpeedMs = 4 + 20 * vFlow
+        const diameterM = .010 * o.size
+        const fVortex = Math.max(160, Math.min(2600, strouhal * windSpeedMs / diameterM))
         vPhase += TAU * fVortex / SR
-        const vWeight = o.type === 'vortex' ? .55 * (vFlow ** 1.4) : .18 * Math.max(0, vFlow - .42)
-        const whistle = bpWhistle(Math.sin(vPhase) * .7 + wL * .3, fVortex) * vWeight
+        const vWeight = o.type === 'vortex' ? .62 * (vFlow ** 1.3) : .10 * Math.max(0, vFlow - .58)
+        const whistle = bpWhistle(Math.sin(vPhase) * .65 + wL * .35, fVortex) * vWeight
 
-        // Gust gently sweeps across L/R.
-        const pan = Math.max(-.8, Math.min(.8, panDrift * o.stereoWidth))
+        const pan = Math.max(-.75, Math.min(.75, panDrift * o.stereoWidth))
         const gL = Math.cos((pan + 1) * Math.PI * .25)
         const gR = Math.sin((pan + 1) * Math.PI * .25)
-        yL = ((b1L + b2L) * gustEnv + whistle) * gL
-        yR = ((b1R + b2R) * gustEnv + whistle) * gR
+        yL = (buffetL * .58 + (howlL + leafL) * gL * 1.15 + whistle * .85) * edgeFade
+        yR = (buffetR * .58 + (howlR + leafR) * gR * 1.15 + whistle * .85) * edgeFade
       } else if (o.type === 'whoosh') {
         // Fast aerodynamic pass-by: Doppler frequency rises into peak then plunges downward.
         const env = (Math.sin(Math.PI * u) ** 1.4)
@@ -228,12 +279,22 @@ export function synthesizeFluid(options = {}) {
         yL = (bp1L(wL, fCore) * .75 + bp2L(wL, fShear) * .58) * env
         yR = (bp1R(wR, fCore * 1.04) * .75 + bp2R(wR, fShear * .97) * .58) * env
       } else if (o.type === 'fire') {
-        // Low roaring buoyancy rumble + mid turbulent flame body (crackles already added above).
-        lowL += lpLow * (wL - lowL); lowR += lpLow * (wR - lowR)
-        const flutter = (.48 + .52 * medWave) * (.65 + .35 * Math.sin(TAU * (5.8 + 4 * o.turbulence) * t + eddy2 * 3))
-        const fFlame = (260 + 680 * o.intensity) / Math.sqrt(o.size)
-        yL = (lowL * 2.1 * (.6 + .4 * slowWave) + bp1L(wL, fFlame) * .75 * flutter) * edgeFade * o.intensity
-        yR = (lowR * 2.1 * (.6 + .4 * slowWave) + bp1R(wR, fFlame * 1.06) * .75 * flutter) * edgeFade * o.intensity
+        // Farnell 3-layer fire: intermittent 30-115 Hz flame lapping + delicate sap hissing
+        // (power-law wood crackles already mixed above).
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        lapWalk += .0025 * (wL * 3.5 - lapWalk)
+        const lapRaw = Math.max(0, .42 + .58 * Math.sin(TAU * (3.2 + 3.8 * o.turbulence) * t + 2.8 * lapWalk))
+        const lapGate = (lapRaw ** 2.1) * (.55 + .45 * slowWave)
+        const lapHz = fireLapLo + (fireLapHi - fireLapLo) * (.3 + .7 * lapRaw)
+        const flameL = (subL * 4.2 + bp1L(wL, lapHz * 2.2) * .42) * lapGate
+        const flameR = (subR * 4.2 + bp1R(wR, lapHz * 2.4) * .42) * lapGate
+        // Very subtle, soft hissing sap wisps (not loud static).
+        const hissGate = (.25 + .75 * (slowWave ** 2)) * .16
+        const hissL = bp2L(wL, 2600 + 1200 * medWave) * hissGate
+        const hissR = bp2R(wR, 2900 + 1200 * slowWave) * hissGate
+        yL = (flameL + hissL) * edgeFade * o.intensity
+        yR = (flameR + hissR) * edgeFade * o.intensity
       } else if (o.type === 'water_flow') {
         const fFlow = (420 + 1450 * o.intensity) / Math.sqrt(o.size)
         const fFoam = Math.min(7200, 1800 + 3400 * o.intensity)
@@ -246,15 +307,30 @@ export function synthesizeFluid(options = {}) {
         yL = lowL * .65 * edgeFade * o.intensity
         yR = lowR * .65 * edgeFade * o.intensity
       } else if (o.type === 'waves') {
-        // Asymmetric surf cycle: slow build -> bright breaking crest -> receding foam hiss.
-        const cycle = (t * (.18 + .12 * o.intensity) + .12) % 1
-        const crest = cycle < .42 ? (cycle / .42) ** 1.8 : Math.exp(-(cycle - .42) / .24)
-        const fWave = 180 + 3200 * (crest ** 1.35)
-        lowL += lpLow * (wL - lowL); lowR += lpLow * (wR - lowR)
-        const foamL = bp1L(wL, fWave) * (.3 + .95 * crest)
-        const foamR = bp1R(wR, fWave * 1.06) * (.3 + .95 * crest)
-        yL = (lowL * 1.45 * (.4 + .6 * crest) + foamL) * edgeFade * o.intensity
-        yR = (lowR * 1.45 * (.4 + .6 * crest) + foamR) * edgeFade * o.intensity
+        // Real coastal surf cycle (~5.5-7.5 s): rolling deep swell -> breaking crest -> receding foam hiss.
+        const period = Math.max(3.2, Math.min(wavePeriodRef * 1.15, wavePeriodRef * (.82 + .35 * o.size)))
+        const phase = (t / period) % 1
+        const swell = phase < .34 ? Math.sin((phase / .34) * Math.PI * .5) ** 1.4 : Math.exp(-(phase - .34) / .28)
+        const breaker = phase >= .26 && phase < .58 ? Math.sin(((phase - .26) / .32) * Math.PI) ** 1.5 : 0
+        const wash = phase >= .36 ? Math.sin(Math.min(1, (phase - .36) / .58) * Math.PI) * .72 : 0
+
+        lowL += lpLow * (wL - lowL); subL += lpSub * (lowL - subL)
+        lowR += lpLow * (wR - lowR); subR += lpSub * (lowR - subR)
+        const deepL = subL * 3.1 * (.28 + .82 * swell)
+        const deepR = subR * 3.1 * (.28 + .82 * swell)
+
+        const crestHz = 260 + 2100 * (breaker ** 1.1) + 420 * wash
+        const foamL = bp1L(wL, crestHz) * (.18 * swell + .88 * breaker + .38 * wash)
+        const foamR = bp1R(wR, crestHz * 1.07) * (.18 * swell + .88 * breaker + .38 * wash)
+        const fizzL = bp2L(wL, 3200 + 2400 * breaker) * (.32 * breaker + .42 * wash)
+        const fizzR = bp2R(wR, 3500 + 2200 * breaker) * (.32 * breaker + .42 * wash)
+
+        // Subtle shoreline left-to-right crest sweep.
+        const pan = Math.sin(phase * TAU) * .32 * o.stereoWidth
+        const gL = Math.cos((pan + 1) * Math.PI * .25)
+        const gR = Math.sin((pan + 1) * Math.PI * .25)
+        yL = (deepL + (foamL + fizzL) * gL * 1.25) * edgeFade * o.intensity
+        yR = (deepR + (foamR + fizzR) * gR * 1.25) * edgeFade * o.intensity
       } else if (o.type === 'rain') {
         // Distant decorrelated rain curtain supporting the discrete drops above.
         const fCurtain = 1200 + 3800 * o.intensity

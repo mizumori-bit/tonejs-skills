@@ -1,6 +1,6 @@
 import {materials,motions,materialPlan,materialSound} from './skills/tonejs-game-audio/assets/materials.mjs'
 import {stereoRooms,voiceModes,createStereo,mixMonoPan,mixPanSweep,applyLoopReverb,applyOneShotReverb,applyPingPongDelay,shapeStereoTone,finalizeStereoSe,meterStereo,stereoToAudioBuffer,synthVoiceStereo,pluckHarp} from './skills/tonejs-game-audio/assets/stereo.mjs'
-import {PROVENANCE,acousticConstants,getConstant,listConstants,validateConstants,barModeFreqs,airAbsorptionDbPer100m,sabineRt60,minnaertFreqHz} from './skills/tonejs-game-audio/assets/constants.mjs'
+import {PROVENANCE,acousticConstants,getConstant,listConstants,validateConstants,barModeFreqs,airAbsorptionDbPer100m,sabineRt60,minnaertFreqHz,surfaceAbsorptionAtHz} from './skills/tonejs-game-audio/assets/constants.mjs'
 import {LAYERS,validateRecipe,createPipeline} from './skills/tonejs-game-audio/assets/pipeline.mjs'
 import {synthesizeTransient,transientLayer} from './skills/tonejs-game-audio/assets/transient.mjs'
 import {residualPresets,synthesizeResidual,residualLayer} from './skills/tonejs-game-audio/assets/residual.mjs'
@@ -551,4 +551,22 @@ const natOut=natPipe.render({id:'wet-skid',durationSec:.35,seed:12,layers:{
 assert(natOut.metrics.peak<=.65001 && natOut.metrics.seam===0,'friction+fluid pipeline integration')
 for(const bad of [()=>synthesizeFluid({type:'plasma'}),()=>synthesizeFluid({intensity:2}),()=>synthesizeFluid({durationSec:.01})]){
  let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid fluid input')
+}
+
+// v0.13.1 ISO 354 / ASTM C423 octave-band surface absorption + Farnell/SDT constants + wind/fire/waves tuning
+assert(surfaceAbsorptionAtHz('carpet_heavy',2000)>surfaceAbsorptionAtHz('concrete_smooth',2000),'carpet absorbs more high frequencies than concrete')
+assert(surfaceAbsorptionAtHz('snow_fresh',1000)>surfaceAbsorptionAtHz('water',1000),'fresh snow absorbs far more than water')
+assert(surfaceAbsorptionAtHz('surface.absorption.wood_floor',500)>0 && surfaceAbsorptionAtHz('wood_floor',4000)<=1,'full or short surface id interpolation')
+for(const id of ['fluid.wind_resonance_hz','fluid.wind_resonance_q','fluid.fire_lapping_hz','fluid.fire_crackle_hz','fluid.wave_period_sec','fracture.powerlaw_exponent']){
+ assert(getConstant(id).id===id,'v0.13.1 acoustic constant present: '+id)
+}
+{
+ let failed=false; try{surfaceAbsorptionAtHz('obsidian_unknown',1000)}catch(e){failed=e instanceof RangeError}
+ assert(failed,'reject unknown surface absorption key')
+}
+// Full-cycle ocean waves & outdoor wind/fire check (verifies non-silent, bounded peak, zero seam)
+for(const [type,dur] of [['wind',1.2],['gust',1.2],['fire',1.2],['waves',4.2]]){
+ const st=synthesizeFluid({type,intensity:.78,size:1,turbulence:.6,durationSec:dur,seed:31})
+ const m=meterStereo(st)
+ assert(m.rms>.008 && m.peak<=.72 && m.seam===0,'v0.13.1 tuned fluid '+type)
 }

@@ -115,6 +115,54 @@ export const acousticConstants = Object.freeze([
   entry('room.rt60_hangar', 'room', 3.40, 's', [2.40, 5.20], 'EMPIRICAL',
     'Large metallic aircraft/mech hangar mid-band RT60 target', 'medium'),
 
+  // --- Octave-Band Architectural & Outdoor Surface Absorption (125..4000 Hz, ISO 354 / ASTM C423) ---
+  entry('surface.absorption.concrete_smooth', 'surface', Object.freeze([0.01, 0.01, 0.02, 0.02, 0.02, 0.05]),
+    'alpha', [0, 1], 'MEASURED',
+    'Smooth unpainted concrete octave-band absorption (125,250,500,1k,2k,4k Hz; ISO 354 / ASTM C423)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.brick_unglazed', 'surface', Object.freeze([0.03, 0.03, 0.03, 0.04, 0.05, 0.07]),
+    'alpha', [0, 1], 'MEASURED',
+    'Unglazed smooth brick octave-band absorption (125..4000 Hz; ISO 354 / ASTM C423)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.wood_floor', 'surface', Object.freeze([0.15, 0.11, 0.10, 0.07, 0.06, 0.07]),
+    'alpha', [0, 1], 'MEASURED',
+    'Hardwood floor on joists octave-band absorption (125..4000 Hz; architectural acoustics tables)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.wood_plywood', 'surface', Object.freeze([0.60, 0.30, 0.10, 0.10, 0.10, 0.10]),
+    'alpha', [0, 1], 'MEASURED',
+    'Thin plywood paneling (~1 cm on studs) resonant low-band absorption (125..4000 Hz)', 'medium',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.glass_plate', 'surface', Object.freeze([0.20, 0.06, 0.04, 0.03, 0.02, 0.02]),
+    'alpha', [0, 1], 'MEASURED',
+    'Heavy plate glass octave-band absorption (125..4000 Hz)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.carpet_heavy', 'surface', Object.freeze([0.08, 0.24, 0.57, 0.69, 0.71, 0.73]),
+    'alpha', [0, 1], 'MEASURED',
+    'Heavy carpet on foam/felt backing octave-band absorption (125..4000 Hz; ISO 354 / ASTM C423)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.water', 'surface', Object.freeze([0.01, 0.01, 0.01, 0.01, 0.02, 0.02]),
+    'alpha', [0, 1], 'MEASURED',
+    'Calm water surface random-incidence absorption (125..4000 Hz)', 'high',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+  entry('surface.absorption.snow_fresh', 'surface', Object.freeze([0.45, 0.75, 0.90, 0.95, 0.95, 0.95]),
+    'alpha', [0, 1], 'MEASURED',
+    'Freshly fallen snow (~10 cm) porous absorption (125..4000 Hz)', 'medium',
+    { bandsHz: [125, 250, 500, 1000, 2000, 4000] }),
+
+  // --- Literature-Calibrated Procedural Fluid & Fracture Bands (Farnell Designing Sound / SDT) ---
+  entry('fluid.wind_resonance_hz', 'fluid', Object.freeze([120, 760]), 'Hz', [60, 1200], 'EMPIRICAL',
+    'Andy Farnell Designing Sound: high-Q outdoor wind howling/moaning resonant sweep band (avoids 1-4 kHz blower hiss)', 'high'),
+  entry('fluid.wind_resonance_q', 'fluid', Object.freeze([5.0, 11.0]), 'Q', [2, 20], 'EMPIRICAL',
+    'Andy Farnell Designing Sound: resonant filter Q range for outdoor wind gusts', 'high'),
+  entry('fluid.fire_lapping_hz', 'fluid', Object.freeze([30, 115]), 'Hz', [20, 200], 'EMPIRICAL',
+    'Andy Farnell Designing Sound: low-frequency intermittent flame lapping band', 'high'),
+  entry('fluid.fire_crackle_hz', 'fluid', Object.freeze([2800, 8800]), 'Hz', [1500, 14000], 'EMPIRICAL',
+    'Andy Farnell Designing Sound: high-Q crisp wood-fiber snapping/crackle band', 'high'),
+  entry('fluid.wave_period_sec', 'fluid', 6.5, 's', [4.0, 12.0], 'EMPIRICAL',
+    'Typical coastal breaking wave period (swell -> crest -> receding wash)', 'high'),
+  entry('fracture.powerlaw_exponent', 'contact', 1.65, 'alpha', [1.2, 2.4], 'THEORETICAL',
+    'Sethna / SDT crumpling & fracture acoustic burst energy power-law distribution exponent', 'medium'),
+
   // --- Psychoacoustics & Game Mixing Targets ---
   entry('psycho.harshness_band_hz', 'psychoacoustic', Object.freeze([2500, 4500]), 'Hz', [2000, 5500], 'EMPIRICAL',
     'Ear-canal resonance sensitivity region where narrow peaks fatigue listeners rapidly', 'high'),
@@ -199,4 +247,21 @@ export function sabineRt60(volumeM3, surfaceAreaM2, avgAlpha) {
 export function minnaertFreqHz(radiusMeters) {
   if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) throw RangeError('radiusMeters')
   return getConstant('fluid.minnaert_constant_1atm').value / radiusMeters
+}
+
+export function surfaceAbsorptionAtHz(surfaceKey, hz) {
+  if (!Number.isFinite(hz) || hz <= 0) throw RangeError('hz')
+  const id = surfaceKey.startsWith('surface.absorption.') ? surfaceKey : 'surface.absorption.' + surfaceKey
+  const ref = getConstant(id)
+  const bands = ref.conditions.bandsHz
+  const vals = ref.value
+  if (hz <= bands[0]) return vals[0]
+  if (hz >= bands[bands.length - 1]) return vals[vals.length - 1]
+  for (let i = 0; i < bands.length - 1; i++) {
+    if (hz >= bands[i] && hz <= bands[i + 1]) {
+      const u = Math.log2(hz / bands[i]) / Math.log2(bands[i + 1] / bands[i])
+      return vals[i] * (1 - u) + vals[i + 1] * u
+    }
+  }
+  return vals[0]
 }

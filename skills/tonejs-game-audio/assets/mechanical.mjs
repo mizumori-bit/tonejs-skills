@@ -88,7 +88,7 @@ export function createMechanicalEngine(initial = {}, sampleRate = SR) {
   let rattleEnv = 0
   let rattlePhase = 0
   let prevAccelSign = Math.sign(cur.acceleration)
-  let dcL = 0, dcR = 0, lpL = 0, lpR = 0
+  let dcL = 0, dcR = 0, lpL = 0, lpR = 0, impLp = 0, cavEnv = 0
 
   const bpMainL = makeBandpass(1.35)
   const bpMainR = makeBandpass(1.35)
@@ -194,12 +194,14 @@ export function createMechanicalEngine(initial = {}, sampleRate = SR) {
         sigL = ballPass + rL + lowRoll
         sigR = ballPass + rR + lowRoll
       } else if (mech === 'hydraulic') {
-        // Pump lobe pulsation + pressurized orifice fluid hiss + cavitation under heavy load.
+        // Pump lobe pulsation + pressurized orifice fluid hiss + band-limited cavitation bubbles under heavy load.
         const pump = (.48 * Math.sin(TAU * shaftPhase * 5) + .24 * Math.sin(TAU * shaftPhase * 10)) * (.45 + .55 * cur.load)
-        const hissHz = 720 + cur.load * 2600 + Math.abs(cur.acceleration) * 700
-        const hL = bpMainL(wL, hissHz, sampleRate) * (.24 + .52 * cur.load)
-        const hR = bpMainR(wR, hissHz * 1.08, sampleRate) * (.24 + .52 * cur.load)
-        const cav = cur.load > .65 && randL() > .985 ? (randL() * 2 - 1) * (cur.load - .6) * 1.1 : 0
+        const hissHz = 680 + cur.load * 2200 + Math.abs(cur.acceleration) * 600
+        const hL = bpMainL(wL, hissHz, sampleRate) * (.22 + .46 * cur.load)
+        const hR = bpMainR(wR, hissHz * 1.08, sampleRate) * (.22 + .46 * cur.load)
+        if (cur.load > .72 && randL() > .996) cavEnv = Math.min(.75, cavEnv + (cur.load - .65) * .6)
+        cavEnv *= Math.exp(-1 / (sampleRate * .0045))
+        const cav = bpAirL(wL, 1950, sampleRate) * cavEnv * .45
         sigL = pump * .55 + hL + cav
         sigR = pump * .55 + hR - cav * .8
       } else if (mech === 'pneumatic') {
@@ -234,31 +236,33 @@ export function createMechanicalEngine(initial = {}, sampleRate = SR) {
         sigL = tone * .55 + tL + rumble
         sigR = tone * .55 + tR + rumble
       } else {
-        // 'structure': frame sympathetic resonance + clearance-driven exterior panel rattle.
+        // 'structure': frame sympathetic resonance + band-limited exterior panel rattle.
         const frame = Math.sin(TAU * shaftPhase * 2) * .42 * stress + bpRes(wL, bodyHz, sampleRate) * .48 * stress
-        if (Math.sin(TAU * shaftPhase * 3) > (1 - cur.clearance * .75) && fRot > 2) {
-          rattleEnv = Math.min(1, rattleEnv + .28 * cur.clearance * (.6 + .4 * cur.wear))
+        if (Math.sin(TAU * shaftPhase * 3) > (1 - cur.clearance * .65) && fRot > 2) {
+          rattleEnv = Math.min(.85, rattleEnv + .18 * cur.clearance * (.6 + .4 * cur.wear))
         }
-        rattlePhase += TAU * (bodyHz * 4.2) / sampleRate
-        const panel = (Math.sin(rattlePhase) * .5 + wR * .5) * rattleEnv * .55
-        sigL = frame + panel * .8
-        sigR = frame - panel * .8
+        rattlePhase += TAU * (bodyHz * 3.8) / sampleRate
+        impLp += .24 * (wR - impLp)
+        const panel = (Math.sin(rattlePhase) * .65 + impLp * .35) * rattleEnv * .42
+        sigL = frame + panel * .75
+        sigR = frame - panel * .75
       }
 
-      // Shared click & rattle decay envelopes (used by backlash, bearing defects, ratchet, structure).
+      // Shared band-limited click & rattle decay envelopes (no raw unfiltered white-noise spikes).
       if (mech !== 'ratchet' && clickEnv > 1e-4) {
-        clickPhase += TAU * (bodyHz * 5.2) / sampleRate
-        const clack = (Math.sin(clickPhase) * .45 + wL * .55) * clickEnv * .42
+        clickPhase += TAU * (bodyHz * 4.4) / sampleRate
+        impLp += .24 * (wL - impLp)
+        const clack = (Math.sin(clickPhase) * .65 + impLp * .35) * clickEnv * .32
         sigL += clack; sigR += clack * .85
       }
       clickEnv *= Math.exp(-1 / (sampleRate * (.004 + .012 * (1 - cur.damping))))
       rattleEnv *= Math.exp(-1 / (sampleRate * (.012 + .028 * (1 - cur.damping))))
 
-      // Housing damping lowpass + 22 Hz DC block + gentle soft saturation.
+      // Housing damping lowpass + 22 Hz DC block + gentle soft headroom.
       lpL += dampCut * (sigL - lpL); lpR += dampCut * (sigR - lpR)
       dcL += hpDc * (lpL - dcL); dcR += hpDc * (lpR - dcR)
-      const yL = .62 * Math.tanh((lpL - dcL) * 1.25)
-      const yR = .62 * Math.tanh((lpR - dcR) * 1.25)
+      const yL = .52 * Math.tanh((lpL - dcL) * 1.05)
+      const yR = .52 * Math.tanh((lpR - dcR) * 1.05)
       outL[i] = yL
       if (outR) outR[i] = yR
     }
