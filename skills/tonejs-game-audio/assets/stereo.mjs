@@ -245,37 +245,96 @@ export function shapeStereoTone(stereo, {
   return [outL, outR]
 }
 
-export function finalizeStereoSe(stereo, { targetPeak = .64, maxRms = .16, softDrive = 1.15 } = {}) {
-  const [L, R] = stereo, n = L.length, hp = pole(20)
-  let dcL = 0, dcR = 0, last = 0, peak = 0, e = 0
+export function finalizeStereoSe(stereo, {
+  targetPeak = .64, maxRms = .16, softDrive = 1.15,
+  normalize = true, mode = null, trim = true, dcBlock = true, ceiling = .98
+} = {}) {
+  if (!Array.isArray(stereo) || stereo.length !== 2) throw RangeError('expected stereo [L, R]')
+  const [srcL, srcR] = stereo
+  if (!srcL?.length || !srcR?.length || srcL.length !== srcR.length) throw RangeError('invalid stereo length')
+  const resolvedMode = mode ?? (normalize ? 'normalized' : 'raw')
+  if (!['normalized', 'raw', 'dynamic'].includes(resolvedMode)) throw RangeError('mode')
+  for (const [k, v] of [['targetPeak', targetPeak], ['maxRms', maxRms], ['softDrive', softDrive], ['ceiling', ceiling]]) {
+    if (!Number.isFinite(v) || v <= 0) throw RangeError(k)
+  }
+
+  const n = srcL.length, hp = pole(20)
+  const workL = new Float32Array(n), workR = new Float32Array(n)
+  let dcL = 0, dcR = 0, last = -1, peak = 0
   for (let i = 0; i < n; i++) {
-    dcL += hp * (L[i] - dcL); dcR += hp * (R[i] - dcR)
-    L[i] -= dcL; R[i] -= dcR
-    const a = Math.max(Math.abs(L[i]), Math.abs(R[i]))
+    const aL = srcL[i], aR = srcR[i]
+    if (!Number.isFinite(aL) || !Number.isFinite(aR)) throw RangeError('invalid sample')
+    let vL = aL, vR = aR
+    if (dcBlock) {
+      dcL += hp * (aL - dcL); dcR += hp * (aR - dcR)
+      vL = aL - dcL; vR = aR - dcR
+    }
+    workL[i] = vL; workR[i] = vR
+    const a = Math.max(Math.abs(vL), Math.abs(vR))
     if (a > 2.5e-4) last = i
     if (a > peak) peak = a
   }
-  const len = Math.max(Math.round(SR * .045), Math.min(n, last + Math.round(SR * .015)))
-  const outL = L.slice(0, len), outR = R.slice(0, len)
-  const preScale = peak > 1e-6 ? targetPeak / peak : 1
-  const normDrive = Math.tanh(softDrive)
-  let postPeak = 0
-  for (let i = 0; i < len; i++) {
-    const sL = Math.tanh((outL[i] * preScale / Math.max(.01, targetPeak)) * softDrive) / normDrive * targetPeak
-    const sR = Math.tanh((outR[i] * preScale / Math.max(.01, targetPeak)) * softDrive) / normDrive * targetPeak
-    outL[i] = sL; outR[i] = sR
-    postPeak = Math.max(postPeak, Math.abs(sL), Math.abs(sR))
-    e += .5 * (sL * sL + sR * sR)
+
+  // Clamp trimmed length strictly to [1, n] so short (<45ms) buffers never overrun.
+  const minKeep = Math.min(n, Math.round(SR * .045))
+  const len = !trim
+    ? n
+    : last < 0
+      ? minKeep
+      : Math.min(n, Math.max(minKeep, Math.min(n, last + Math.round(SR * .015))))
+
+  const outL = workL.subarray(0, len).slice(), outR = workR.subarray(0, len).slice()
+  if (peak <= 1e-9 || len <= 1) {
+    outL.fill(0); outR.fill(0)
+    return [outL, outR]
   }
-  const rms = Math.sqrt(e / Math.max(1, len))
-  let trim = 1
-  if (rms > maxRms) trim = Math.min(trim, maxRms / rms)
-  if (postPeak * trim > targetPeak) trim = Math.min(trim, targetPeak / postPeak)
-  const fadeIn = Math.min(14, len), fadeOut = Math.min(Math.round(SR * .008), len)
+
+  let postPeak = 0, e = 0
+  if (resolvedMode === 'normalized') {
+    const preScale = targetPeak / peak
+    const normDrive = Math.tanh(softDrive)
+    const invRef = 1 / Math.max(.01, targetPeak)
+    for (let i = 0; i < len; i++) {
+      const sL = Math.tanh(outL[i] * preScale * invRef * softDrive) / normDrive * targetPeak
+      const sR = Math.tanh(outR[i] * preScale * invRef * softDrive) / normDrive * targetPeak
+      outL[i] = sL; outR[i] = sR
+      postPeak = Math.max(postPeak, Math.abs(sL), Math.abs(sR))
+      e += .5 * (sL * sL + sR * sR)
+    }
+  } else if (resolvedMode === 'dynamic') {
+    // Preserve input dynamics: linear for quiet signals, organic soft-knee saturation near targetPeak.
+    const driveGain = softDrive / Math.max(.01, targetPeak)
+    for (let i = 0; i < len; i++) {
+      const sL = Math.tanh(outL[i] * driveGain) / driveGain
+      const sR = Math.tanh(outR[i] * driveGain) / driveGain
+      outL[i] = sL; outR[i] = sR
+      postPeak = Math.max(postPeak, Math.abs(sL), Math.abs(sR))
+      e += .5 * (sL * sL + sR * sR)
+    }
+  } else {
+    // 'raw' (normalize: false): preserve original level, only guard against digital clipping above ceiling.
+    for (let i = 0; i < len; i++) {
+      const sL = outL[i], sR = outR[i]
+      postPeak = Math.max(postPeak, Math.abs(sL), Math.abs(sR))
+      e += .5 * (sL * sL + sR * sR)
+    }
+  }
+
+  const rms = Math.sqrt(e / len)
+  let trimGain = 1
+  if (resolvedMode === 'raw') {
+    if (postPeak > ceiling) trimGain = ceiling / postPeak
+  } else {
+    if (rms > maxRms) trimGain = Math.min(trimGain, maxRms / rms)
+    if (postPeak * trimGain > targetPeak) trimGain = Math.min(trimGain, targetPeak / postPeak)
+  }
+
+  const fadeIn = len >= 4 ? Math.min(14, Math.floor(len / 4)) : 0
+  const fadeOut = len >= 4 ? Math.min(Math.round(SR * .008), Math.max(1, Math.floor(len / 3))) : 0
   for (let i = 0; i < len; i++) {
-    let g = trim
-    if (i < fadeIn) g *= i / fadeIn
-    if (i >= len - fadeOut) g *= (len - 1 - i) / fadeOut
+    let g = trimGain
+    if (fadeIn > 0 && i < fadeIn) g *= i / fadeIn
+    if (fadeOut > 0 && i >= len - fadeOut) g *= (len - 1 - i) / fadeOut
     outL[i] *= g; outR[i] *= g
   }
   outL[0] = 0; outR[0] = 0; outL[len - 1] = 0; outR[len - 1] = 0

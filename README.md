@@ -1,8 +1,14 @@
-# tonejs-skills　v0.9.0
+# tonejs-skills　v0.9.1
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.9.1　`finalizeStereoSe` 短音不具合修正と動的処理モード
+
+- [stereo.mjs](skills/tonejs-game-audio/assets/stereo.mjs) の `finalizeStereoSe()` で 45 ms 未満の入力長を超過していた不具合を修正し、非破壊処理・異常値（NaN/Infinity/空/左右長不一致）検査・端点の確実なゼロ収束を実装しました。
+- 入力強弱を保持する正規化無効モード（`normalize: false` / `mode: 'raw'`）と、入力音量に応じてソフト飽和する動的処理モード（`mode: 'dynamic'`）を追加しました。
+- [test.mjs](test.mjs) に 1〜45 ms 短音回帰試験・1〜4 サンプル境界試験・異常値試験・動的モード試験を追加し、`npm test` 全通過を確認済みです。
 
 ## v0.9.0　Stereo Depth, Loudness & Role Separation
 

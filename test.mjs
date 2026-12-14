@@ -312,3 +312,47 @@ for(const fn of [
  try{fn()}catch(e){failed=e instanceof RangeError}
  assert(failed,'reject invalid stereo input')
 }
+
+// v0.9.1 finalizeStereoSe short-buffer (1-45ms), boundary, NaN/Inf, raw & dynamic regression tests
+const makeSineStereo=(ms,amp=.8,hz=440)=>{
+ const n=Math.max(1,Math.round(44100*ms/1000))
+ const l=new Float32Array(n),r=new Float32Array(n)
+ for(let i=0;i<n;i++){const v=amp*Math.sin(2*Math.PI*hz*i/44100);l[i]=v;r[i]=v}
+ return [l,r]
+}
+for(const ms of [1,2,5,10,20,35,44,45,100]){
+ const input=makeSineStereo(ms,.8,440), copyL=input[0].slice()
+ const out=finalizeStereoSe(input,{targetPeak:.64,maxRms:.16,softDrive:1.15})
+ const m=meterStereo(out)
+ assert(out[0].length<=input[0].length && out[0].length===out[1].length,'short len bound '+ms)
+ assert(m.rms<=.16001 && m.peak<=.64001,'short rms/peak bound '+ms+' rms='+m.rms)
+ assert(out[0][0]===0 && out[0].at(-1)===0 && out[1][0]===0 && out[1].at(-1)===0,'short fade endpoints '+ms)
+ assert(input[0].every((v,i)=>v===copyL[i]),'non-destructive input '+ms)
+}
+for(const n of [1,2,3,4]){
+ const l=new Float32Array(n).fill(.5),r=new Float32Array(n).fill(-.5)
+ const out=finalizeStereoSe([l,r],{targetPeak:.64,maxRms:.16})
+ assert(out[0].length===n && out[0][0]===0 && out[0].at(-1)===0,'tiny boundary n='+n)
+}
+const silentOut=finalizeStereoSe([new Float32Array(400),new Float32Array(400)])
+assert(meterStereo(silentOut).peak===0,'silent input stays silent')
+const softRaw=finalizeStereoSe(makeSineStereo(60,.1,440),{normalize:false})
+const loudRaw=finalizeStereoSe(makeSineStereo(60,.5,440),{normalize:false})
+assert(meterStereo(loudRaw).rms>meterStereo(softRaw).rms*4,'normalize:false preserves level ratio')
+const clipRaw=finalizeStereoSe(makeSineStereo(60,2.5,440),{normalize:false,ceiling:.9})
+assert(meterStereo(clipRaw).peak<=.90001,'raw mode enforces ceiling')
+const softDyn=finalizeStereoSe(makeSineStereo(60,.08,440),{mode:'dynamic',targetPeak:.64,maxRms:.25})
+const loudDyn=finalizeStereoSe(makeSineStereo(60,.45,440),{mode:'dynamic',targetPeak:.64,maxRms:.25})
+assert(meterStereo(loudDyn).rms>meterStereo(softDyn).rms*2 && meterStereo(loudDyn).rms<=.25001,'dynamic mode preserves contrast & ceiling')
+for(const bad of [
+ ()=>finalizeStereoSe([new Float32Array(0),new Float32Array(0)]),
+ ()=>finalizeStereoSe([new Float32Array(10),new Float32Array(8)]),
+ ()=>finalizeStereoSe([Float32Array.of(0,NaN,0),Float32Array.of(0,0,0)]),
+ ()=>finalizeStereoSe([Float32Array.of(0,Infinity,0),Float32Array.of(0,0,0)]),
+ ()=>finalizeStereoSe(makeSineStereo(20),{mode:'unknown'}),
+ ()=>finalizeStereoSe(makeSineStereo(20),{maxRms:0})
+]){
+ let failed=false
+ try{bad()}catch(e){failed=e instanceof RangeError}
+ assert(failed,'reject invalid finalizeStereoSe input')
+}
