@@ -99,3 +99,16 @@
 - 着地音の MetalSynth は発音の処理時間についての記録。楽曲側のコメントは保持メモリについての記録。測定対象が違うため、シンセの一律禁止には使わない。現環境では再測定していない。
 - 固定版の [Reverb.ts](https://github.com/Tonejs/Tone.js/blob/15.1.22/Tone/effect/Reverb.ts) と [Offline.ts](https://github.com/Tonejs/Tone.js/blob/15.1.22/Tone/core/context/Offline.ts) を確認。既定コンテキスト切替の注意は後者に適用する。
 - 現行の合成済みバッファ、差分順送り、6声制限、同期再生を維持。v0.6の比較順は、残響の返りの帯域制限、直接音と残響の分離、世界音EQ、必要時のダッキング、最後に出力の保護。各段階で同じ場面を比較し、プリセット値を全曲へ自動適用しない。
+
+## v0.10.0 物理ベース音響研究と定数管理の基準
+
+今後の Procedural Audio Realism 拡張（過渡音・残差合成・機械音・流体・伝播）に向けて、一次資料と定数区分を整理した。
+
+- **定数区分の厳格化（`assets/constants.mjs`）**：すべての定数に `MEASURED`（実測値）/ `THEORETICAL`（理論値）/ `DERIVED`（導出値）/ `EMPIRICAL`（経験的調整値）/ `ARTISTIC`（演出用設定値）を付与し、ゲーム用の調整値に実測値の権威を与えない。
+- **優先研究対象**：
+  - Example-Guided Physically Based Modal Sound Synthesis（実録音から共振・減衰の物理整合パラメータを導く枠組み）
+  - Precomputed Acceleration Noise for Improved Rigid-Body Sound（剛体衝突直後の加速度ノイズ＝過渡音の物理モデル）
+  - Sinusoidal + Residual（SMS）/ Stochastic Sound Synthesis（共振で表現しきれない非周期残差成分のモデル化）
+  - Aeroacoustics / Minnaert 気泡共振（`f·R ≈ 3.26 Hz·m`）・Strouhal 渦鳴り（`St ≈ 0.20`）
+  - ISO 9613-1 空気吸収減衰（20℃・50% RH 基準の周波数別 dB/100m）と Sabine 残響式（`0.161·V/A`）
+- **実行時アーキテクチャ方針**：3D FDTD は実行時の計算負荷が大きいためオフライン研究・定数検証に留め、実行時は **9層共通パイプライン（`assets/pipeline.mjs`）** によるモーダル＋過渡音＋残差＋FDN 空間合成を採用する。HRTF はデータ容量ゼロで使える Web Audio 標準 `PannerNode({ panningModel: 'HRTF' })` を優先する。

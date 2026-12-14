@@ -1,8 +1,16 @@
-# tonejs-skills　v0.9.1
+# tonejs-skills　v0.10.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.10.0　調整済み音響定数ライブラリ・9層共通アーキテクチャ・容量ベンチマーク
+
+Procedural Audio Realism に向けた共通基盤を追加しました。
+
+- **構造化音響定数ライブラリ**（[constants.mjs](skills/tonejs-game-audio/assets/constants.mjs)）：空気吸収（ISO 9613-1）・音速・材質内部損失・Euler-Bernoulli 梁モード比・摩擦係数・Minnaert 気泡定数・Strouhal 数・Sabine 残響・空間 RT60・心理音響帯域を `MEASURED / THEORETICAL / DERIVED / EMPIRICAL / ARTISTIC` の5区分付きで収録。`barModeFreqs` / `airAbsorptionDbPer100m` / `sabineRt60` / `minnaertFreqHz` を提供します。
+- **9層共通パイプライン**（[pipeline.mjs](skills/tonejs-game-audio/assets/pipeline.mjs)）：`Excitation → Resonator → Transient → Residual → Structure → Radiation → Propagation → Perception → Mixing` を疎結合に組み合わせ、必要な層だけ実行・バイパス・単層抽出・層ごとの計測（`inspect: true`）ができます。
+- **配布容量＆生成負荷ベンチマーク**（[bench.mjs](bench.mjs) / `npm run bench`）：コアモジュールの raw / gzip 容量、レシピ単体バイト数、初回生成時間、PCM 展開メモリ、WAV / 96 kbps OGG 比較を自動計測します。
 
 ## v0.9.1　`finalizeStereoSe` 短音不具合修正と動的処理モード
 

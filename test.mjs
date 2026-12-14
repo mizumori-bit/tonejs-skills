@@ -1,5 +1,7 @@
 import {materials,motions,materialPlan,materialSound} from './skills/tonejs-game-audio/assets/materials.mjs'
 import {stereoRooms,voiceModes,createStereo,mixMonoPan,mixPanSweep,applyLoopReverb,applyOneShotReverb,applyPingPongDelay,shapeStereoTone,finalizeStereoSe,meterStereo,stereoToAudioBuffer,synthVoiceStereo,pluckHarp} from './skills/tonejs-game-audio/assets/stereo.mjs'
+import {PROVENANCE,acousticConstants,getConstant,listConstants,validateConstants,barModeFreqs,airAbsorptionDbPer100m,sabineRt60,minnaertFreqHz} from './skills/tonejs-game-audio/assets/constants.mjs'
+import {LAYERS,validateRecipe,createPipeline} from './skills/tonejs-game-audio/assets/pipeline.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -355,4 +357,63 @@ for(const bad of [
  let failed=false
  try{bad()}catch(e){failed=e instanceof RangeError}
  assert(failed,'reject invalid finalizeStereoSe input')
+}
+
+// v0.10.0 acoustic constants library and 9-layer common pipeline
+assert(validateConstants(acousticConstants)>=30,'constants validated')
+assert(PROVENANCE.every(p=>listConstants({provenance:p}).length>=1),'all 5 provenance classes represented')
+assert(Math.abs(getConstant('air.speed_of_sound_20c').value-343.2)<1e-6,'speed of sound')
+const freeBar=barModeFreqs(200,'free-free',4)
+assert(freeBar.length===4 && Math.abs(freeBar[1]-551.2)<.1,'euler-bernoulli free bar')
+assert(airAbsorptionDbPer100m(8000)>airAbsorptionDbPer100m(1000) && airAbsorptionDbPer100m(1000)>airAbsorptionDbPer100m(250),'air absorption monotonic')
+assert(Math.abs(sabineRt60(100,140,.2)-.575)<.005,'sabine rt60')
+assert(Math.abs(minnaertFreqHz(.001)-3260)<1,'minnaert bubble resonance')
+for(const bad of [
+ ()=>getConstant('missing.id'),
+ ()=>listConstants({provenance:'FAKE'}),
+ ()=>barModeFreqs(0,'free-free'),
+ ()=>barModeFreqs(200,'fixed'),
+ ()=>airAbsorptionDbPer100m(-5),
+ ()=>sabineRt60(100,100,0),
+ ()=>minnaertFreqHz(0)
+]){
+ let failed=false
+ try{bad()}catch(e){failed=e instanceof RangeError}
+ assert(failed,'reject invalid constant query')
+}
+
+assert(LAYERS.length===9 && LAYERS[0]==='excitation' && LAYERS[8]==='mixing','9-layer architecture')
+const pipe=createPipeline({
+ excitation:({stereo,params,rand})=>{
+  const amp=params.amp??.5
+  for(let i=0;i<Math.min(stereo[0].length,200);i++){
+   const v=amp*(rand()*2-1)*Math.exp(-i/50)
+   stereo[0][i]+=v; stereo[1][i]+=v
+  }
+  return stereo
+ },
+ propagation:({stereo,params})=>applyOneShotReverb(stereo,params.room??'open',params.send??.3,.15),
+ mixing:({stereo,params})=>finalizeStereoSe(stereo,params)
+})
+const recipe={id:'test-hit',durationSec:.1,seed:7,layers:{
+ excitation:{amp:.6},
+ propagation:{room:'open',send:.35},
+ mixing:{targetPeak:.55,maxRms:.14}
+}}
+assert(validateRecipe(recipe),'valid recipe')
+const rFull=pipe.render(recipe,{inspect:true})
+const rAgain=pipe.render(recipe)
+assert(rFull.trace.length===3 && rFull.metrics.peak<=.55001 && rFull.metrics.seam===0,'pipeline inspect & bounds')
+assert(rFull.stereo[0].every((v,i)=>v===rAgain.stereo[0][i]),'pipeline determinism')
+const rDry=pipe.render(recipe,{bypass:['propagation']})
+assert(rDry.stereo[0].length<rFull.stereo[0].length,'pipeline layer bypass')
+for(const bad of [
+ ()=>validateRecipe({}),
+ ()=>validateRecipe({id:'x',durationSec:0,layers:{}}),
+ ()=>validateRecipe({id:'x',durationSec:.2,layers:{bogus:{}}}),
+ ()=>createPipeline({bogus:()=>{}})
+]){
+ let failed=false
+ try{bad()}catch(e){failed=e instanceof RangeError}
+ assert(failed,'reject invalid pipeline recipe')
 }
