@@ -1,6 +1,11 @@
+import {printMix} from './mixing.mjs'
 import {measure} from './check.mjs'
 
 export function mix(bank,mode='battle',includeAnswer=true){
+  if(bank.space){
+    const [left,right]=printMix(bank,mode==='battle',includeAnswer)
+    return left.map((v,i)=>(v+right[i])*.5)
+  }
   const {bed,signal,drive}=bank.music
   const x=bed.getChannelData(0),y=signal.getChannelData(0),z=drive.getChannelData(0)
   const reply=includeAnswer && bank.music.answer?.getChannelData(0)

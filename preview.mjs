@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 const assets='skills/tonejs-game-audio/assets/'
 const routes=new Map([['/','index.html'],['/Contact-Lab.html','Contact-Lab.html'],['/Tone.js','node_modules/tone/build/Tone.js'],
-  ...['game','score','check','arrange','foley','synth','palette','space','compare','contact','performance','composition'].map(k=>['/'+k+'.mjs',assets+k+'.mjs'])])
+  ...['game','score','check','arrange','foley','synth','palette','space','compare','contact','performance','composition','mixing'].map(k=>['/'+k+'.mjs',assets+k+'.mjs'])])
 createServer(async(req,res)=>{
   const path=routes.get(req.url)
   if(!path) return res.writeHead(404).end()

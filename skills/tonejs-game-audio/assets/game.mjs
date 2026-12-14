@@ -1,3 +1,4 @@
+import {masterBank,duckEvents,mixLevels} from './mixing.mjs'
 import {tide} from './composition.mjs'
 import {pointSource} from './space.mjs'
 import {foley} from './foley.mjs'
@@ -14,11 +15,12 @@ function ceiling(buffer,limit) {
   return buffer
 }
 
-export async function prepare(T,bpm,style='harbor',floor='step-stone',mode='composed',score=tide) {
+export async function prepare(T,bpm,style='harbor',floor='step-stone',mode='composed',score=tide,space='hall') {
   if (style!=='classic') {
     const music=await arrange(T,style,bpm??styles[style]?.bpm,mode,score)
     const bars=mode==='composed'?score.length:8
-    return {music,bars,sounds:foley(T.getContext(),floor)}
+    const dry={music,bars,sounds:foley(T.getContext(),floor)}
+    return mode==='composed'?masterBank(T.getContext(),dry,space):dry
   }
   bpm??=112
   const music = {}, sounds = {}
@@ -39,7 +41,28 @@ export function createGame(ctx, bank, output=ctx.destination) {
     node.connect(out)
     return node
   }
-  const master=bus(output,.78), fx=bus(master,.53), music=bus(master,.48)
+  const master=bus(output,mixLevels.master), fx=bus(master,mixLevels.fx)
+  const duckBus=bus(master,1), music=bus(duckBus,mixLevels.music)
+  let duckUntil=0,duckLevel=1,enabled=!!bank.space
+  function ducking(on){
+    enabled=Boolean(on)&&!!bank.space
+    if(!enabled && bank.space){
+      duckUntil=0;duckLevel=1
+      duckBus.gain.cancelScheduledValues(ctx.currentTime)
+      duckBus.gain.setTargetAtTime(1,ctx.currentTime,.075)
+    }
+  }
+  function duck(id,strength,now){
+    if(!enabled || !Object.hasOwn(duckEvents,id)) return
+    const [level,hold]=duckEvents[id]
+    const target=1-(1-level)*Math.min(1,strength)
+    duckLevel=now<duckUntil?Math.min(duckLevel,target):target
+    duckUntil=Math.max(duckUntil,now+hold)
+    const g=duckBus.gain
+    g.cancelScheduledValues(now)
+    g.setTargetAtTime(duckLevel,now,.009)
+    g.setTargetAtTime(1,duckUntil,.105)
+  }
   const drive=bus(music,0)
   const active=new Set(), loops=[], last=new Map(), next=new Map()
   const answer=bus(music,1)
@@ -102,6 +125,7 @@ export function createGame(ctx, bank, output=ctx.destination) {
       const end=s.onended
       s.onended=()=>{end();trim.disconnect()}
     }
+    duck(id,strength,now)
     active.add(s)
     next.set(id,(i+1)%list.length)
     last.set(id,now)
@@ -117,5 +141,5 @@ export function createGame(ctx, bank, output=ctx.destination) {
     loops.length=0
     active.clear()
   }
-  return {start,battle,se,dispose,response,position}
+  return {start,battle,se,dispose,response,position,ducking}
 }

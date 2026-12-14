@@ -1,3 +1,4 @@
+import {masterBank,printMix,meter,matchStereo,replaceSteps,listenStereo} from './skills/tonejs-game-audio/assets/mixing.mjs'
 import {validateScore,tide,lineEvents} from './skills/tonejs-game-audio/assets/composition.mjs'
 import {repeatReference,mix} from './skills/tonejs-game-audio/assets/compare.mjs'
 import {instruments,phrasing,soloVoice,pluckBass,groove} from './skills/tonejs-game-audio/assets/performance.mjs'
@@ -179,3 +180,36 @@ assert(session.position()===0,'wrap')
 session.dispose()
 assert(session.position()===null,'stopped')
 assert(mix(compositionBank,'battle')[1]>mix(compositionBank,'battle',false)[1],'answer in mix')
+
+const targets=[]
+const stereoCtx={...ctx,createBuffer(numberOfChannels,length,sampleRate){
+  const data=Array.from({length:numberOfChannels},()=>new Float32Array(length))
+  return {numberOfChannels,length,sampleRate,duration:length/sampleRate,getChannelData:i=>data[i]}
+},createGain(){return {connect(){},disconnect(){},gain:{cancelScheduledValues(){},
+  setTargetAtTime(v,t){targets.push([v,t])},setValueAtTime(){},linearRampToValueAtTime(){}}}}}
+const tone=stereoCtx.createBuffer(1,4410,44100)
+tone.getChannelData(0).forEach((_,i,a)=>a[i]=.24*Math.sin(2*Math.PI*i/100))
+const original={bars:16,music:Object.fromEntries(Object.keys(music5).map(k=>[k,tone])),
+  sounds:{accept:[buf],land:[buf],impact:[buf]}}
+const hall=masterBank(stereoCtx,original)
+assert(hall.sounds.accept[0]===buf && hall.sounds.land[0].length>4,'dry UI and room tail')
+assert(masterBank(stereoCtx,hall,'dry')===original,'bypass')
+replaceSteps(stereoCtx,hall,[buf])
+assert(hall.sounds.step[0]!==buf && original.sounds.step[0]===buf,'floor')
+for(let c=0;c<2;c++)for(let i=0;i<tone.length;i++)
+  assert(Object.values(hall.music).reduce((n,b)=>n+Math.abs(b.getChannelData(c)[i]),0)<.77001,'stem budget')
+const [before,after]=matchStereo(printMix(original),printMix(hall))
+assert(Math.abs(meter(before).rms-meter(after).rms)<1e-7 && meter(after).correlation<1,'matched stereo')
+const pcm16=new DataView(wav([Float32Array.of(1,0),Float32Array.of(-1,.5)]).buffer)
+assert(pcm16.getUint16(22,true)===2 && pcm16.getInt16(46,true)===-32767 &&
+  pcm16.getInt16(50,true)===16384 && pcm16.byteLength===52,'interleaving')
+const ab=listenStereo(stereoCtx,before,after)
+ab.switchTo(1)
+ab.stop()
+const live=createGame(stereoCtx,hall)
+live.se('land')
+live.se('impact')
+assert(targets.at(-2)[0]===.66 && targets.at(-1)[1]===stereoCtx.currentTime+.14,'retain deeper duck')
+live.ducking(false)
+assert(targets.at(-1)[0]===1,'restore')
+live.dispose()

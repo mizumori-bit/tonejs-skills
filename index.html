@@ -16,13 +16,22 @@ output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{marg
 #sections span{display:block;font-size:12px}
 #formNote{min-height:3.2em}
 </style>
-<small>GAME AUDIO　/　05</small>
+<small>GAME AUDIO　/　06</small>
 <h1>Glass Harbor</h1>
 <p>Second Tide　·　16小節の主題と変奏</p>
 <p><a style="color:#7ae5cd" href="/Contact-Lab.html">材質・跳ね返り・大型機の着地を試す →</a>　音源の準備は不要です。</p>
 <button id="go">音源を準備</button><button id="stop">全停止</button>
 <output aria-live="polite">音量を下げてから開始してください</output>
 <main hidden>
+<section><h2>空間とミックス　/　v0.6</h2>
+<label>空間<select id="room"><option value="hall">格納庫</option><option value="open">屋外</option><option value="cabin">機内</option><option value="dry">原音 v0.5</option></select></label>
+<label><input id="duck" type="checkbox" checked>着地・衝突・獲得でBGMを下げる</label>
+<p>空間は通常再生と保存にも反映されます。設定変更時は停止します。</p>
+<select id="reel" aria-label="ミックス比較"><option value="scene">戦闘＋SE（4小節）</option><option value="battle">戦闘曲（16小節）</option><option value="calm">探索曲（16小節）</option></select>
+<button id="compareMix">同期比較を開始</button>
+<div><button disabled id="dryMix">A　v0.5</button><button disabled id="wetMix">B　格納庫</button></div>
+<p>比較時のみ左右をまとめてRMSを揃えます。AとBを切り替えて対旋律の位置、着地の余韻、決定音の輪郭を聴いてください。</p>
+</section>
 <section><h2>曲の展開　/　v0.5</h2>
 <select id="style" aria-label="編曲"></select>
 <button id="calm">探索</button><button id="battle">戦闘</button>
@@ -61,8 +70,9 @@ output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{marg
 </main>
 <script src="/Tone.js"></script>
 <script type="module">
+import {masterBank,printMix,scene,meter,listenStereo,replaceSteps} from './mixing.mjs'
 import {prepare,createGame} from './game.mjs'
-import {check,wav,measure} from './check.mjs'
+import {check,wav} from './check.mjs'
 import {tide,sections} from './composition.mjs'
 import {mix,audition,performancePlayer,repeatReference} from './compare.mjs'
 import {palette} from './palette.mjs'
@@ -103,6 +113,32 @@ setInterval(()=>{
   jumps.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
   $('#formNote').textContent=p<0?'区間を選んで再生できます。':(p+1)+' / 16　'+tide[p].name+'　·　'+sections[i].detail
 },80)
+const mixButtons=[$('#dryMix'),$('#wetMix')]
+function switchMix(i){
+  pair.switchTo(i)
+  mixButtons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  status.value=mixButtons[i].textContent
+}
+mixButtons.forEach((b,i)=>b.onclick=()=>switchMix(i))
+$('#reel').onchange=stop
+$('#duck').onchange=()=>{
+  if(pair)stop()
+  game?.ducking($('#duck').checked)
+}
+function reel(b){
+  const mode=$('#reel').value
+  if(mode!=='scene')return printMix(b,mode==='battle')
+  return scene(b,$('#duck').checked).map(x=>{
+    const y=x.slice(0,Math.round(x.length*4/b.bars))
+    for(let i=0;i<640;i++)y[y.length-1-i]*=i/640
+    return y
+  })
+}
+$('#compareMix').onclick=()=>busy(async()=>{
+  pair=listenStereo(ctx,reel(bank.dry),reel(bank))
+  mixButtons.forEach(b=>b.disabled=false)
+  switchMix(0)
+})
 const formButtons=[$('#oldForm'),$('#newForm')]
 function switchForm(i){
   pair.switchTo(i)
@@ -112,7 +148,7 @@ function switchForm(i){
 formButtons.forEach((b,i)=>b.onclick=()=>switchForm(i))
 $('#formListen').onclick=()=>busy(async()=>{
   const old=mix({music:await legacy($('#style').value)})
-  const next=mix(bank)
+  const next=mix(bank.dry??bank)
   pair=audition(ctx,repeatReference(old,next.length),next,true)
   formButtons.forEach(b=>b.disabled=false)
   switchForm(0)
@@ -147,7 +183,7 @@ $('#listen').onclick=()=>busy(async()=>{
 })
 function add(key,x){files.set(key,x);$('#export').add(new Option(key,key))}
 function stop(){
-  formButtons.forEach(b=>{b.disabled=true;b.setAttribute('aria-pressed','false')})
+  ;[...mixButtons,...formButtons].forEach(b=>{b.disabled=true;b.setAttribute('aria-pressed','false')})
   trio?.stop();trio=null
   versions.forEach(el=>{el.disabled=true;el.setAttribute("aria-pressed","false")})
   game?.dispose();game=null
@@ -164,14 +200,16 @@ function update(){
   describe()
   files.clear()
   $('#export').replaceChildren()
-  const stats=check(bank)
+  $('#compareMix').disabled=$('#duck').disabled=!bank.space
+  $('#wetMix').textContent='B　'+$('#room').selectedOptions[0].text
+  const stats={space:bank.space??'dry',reductionDb:bank.reductionDb,...check(bank)}
   for(const mode of ['explore','battle']){
-    const x=mix(bank,mode)
-    stats[mode]=measure(x)
+    const x=printMix(bank,mode==='battle')
+    stats[mode]=meter(x)
     add(mode,x)
-    add(mode+"-no-answer",mix(bank,mode,false))
+    add(mode+"-no-answer",printMix(bank,mode==="battle",false))
   }
-  for(const [k,b] of Object.entries(bank.music)) add(k,b.getChannelData(0))
+  for(const [k,b] of Object.entries(bank.music)) add(k,b.numberOfChannels===2?[b.getChannelData(0),b.getChannelData(1)]:b.getChannelData(0))
   for(const [id,list] of Object.entries(bank.sounds))
     list.forEach((buf,i)=>add(id+'-'+(i+1),buf.getChannelData(0)))
   $('#stats').textContent=JSON.stringify(stats,null,2)
@@ -185,14 +223,14 @@ async function busy(fn){
   finally{$('main').inert=false;$('#stop').disabled=false}
 }
 async function get(key){
-  if(!banks.has(key)) banks.set(key,await prepare(Tone,undefined,key))
+  if(!banks.has(key)) banks.set(key,await prepare(Tone,undefined,key,undefined,undefined,undefined,"dry"))
   return banks.get(key)
 }
 $('#go').onclick=()=>busy(async()=>{
   $('#go').disabled=true
   await Tone.start()
   ctx=Tone.getContext().rawContext
-  bank=await get('harbor')
+  bank=masterBank(ctx,await get('harbor'))
   update()
   $('#go').hidden=true
   $('main').hidden=false
@@ -201,15 +239,15 @@ $('#go').onclick=()=>busy(async()=>{
 for(const [k,c] of Object.entries(styles)) $('#style').add(new Option(c.title+' / '+c.bpm+' BPM',k))
 for(const k of floors) $('#floor').add(new Option(k,k))
 $('#floor').value='step-stone'
-$('#style').onchange=()=>busy(async()=>{
-  bank=await get($('#style').value)
-  bank.sounds.step=footsteps(ctx,$('#floor').value)
+$('#room').onchange=$('#style').onchange=()=>busy(async()=>{
+  bank=masterBank(ctx,await get($('#style').value),$('#room').value)
+  replaceSteps(ctx,bank,footsteps(ctx,$('#floor').value))
   update()
-  status.value='編曲を変更しました。探索または戦闘で再生します'
+  status.value='設定を変更しました。探索または戦闘で再生します'
 })
 $('#floor').onchange=()=>{
   if(pair||trio) stop()
-  bank.sounds.step=footsteps(ctx,$('#floor').value)
+  replaceSteps(ctx,bank,footsteps(ctx,$('#floor').value))
   update()
 }
 for(const k of ['impact','step','dash','accept','focus','deny','back','reward','explore','battle'])
@@ -235,7 +273,11 @@ $('#pair').onclick=()=>busy(async()=>{
 })
 function current(){
   if(pair||source||trio) stop()
-  return game??=createGame(ctx,bank)
+  if(!game){
+    game=createGame(ctx,bank)
+    game.ducking($('#duck').checked)
+  }
+  return game
 }
 for(const [k,label] of Object.entries(names)){
   const b=document.createElement('button')
@@ -255,7 +297,7 @@ function save(key,x){
   a.href=URL.createObjectURL(new Blob([wav(x)],{type:'audio/wav'}))
   a.download=key+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
-$('#save').onclick=()=>save($('#style').value+'-'+$('#export').value,files.get($('#export').value))
+$('#save').onclick=()=>save($('#style').value+'-'+$('#room').value+'-'+$('#export').value,files.get($('#export').value))
 for(const k of new Set(Object.values(palette).map(v=>v[0]))) $('#cat').add(new Option(k,k))
 function recipe(){
   const [category,seconds,centroidHz,lufsMax,truePeak,definition]=palette[$('#item').value]
@@ -289,15 +331,17 @@ $('#test').onclick=async()=>{
   $('#test').disabled=true
   try {
     const frames=2*bank.music.bed.length+44100
-    const off=new OfflineAudioContext(1,frames,44100)
+    const off=new OfflineAudioContext(2,frames,44100)
     const trial=createGame(off,bank)
+    trial.ducking($('#duck').checked)
     trial.start()
     trial.battle(true)
     const accepted=['impact','dash','step','deny','land','piston','focus'].map(k=>trial.se(k))
-    const x=(await off.startRendering()).getChannelData(0)
-    const stats=measure(x),tail=measure(x.slice(-44100))
+    const result=await off.startRendering()
+    const x=[0,1].map(c=>result.getChannelData(c))
+    const stats=meter(x),tail=meter(x.map(t=>t.slice(-44100)))
     const ok=accepted.join()==='true,true,true,true,true,true,false' &&
-      stats.peak<.9 && tail.rms>.0001 && wav(x).length===44+frames*2
+      stats.peak<.9 && tail.rms>.0001 && wav(x).length===44+frames*4
     $('#stats').textContent=JSON.stringify({ok,accepted,stats,tail},null,2)+'\n'+$('#stats').textContent
     $('#report').open=true
     status.value=ok?'負荷試験合格':'負荷試験の測定値を確認してください'
