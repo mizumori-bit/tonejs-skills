@@ -50,3 +50,54 @@ export function audition(ctx,a,b,loop=false) {
     }
   }
 }
+
+// Matched excerpts retain the same dynamics within each arrangement.
+export function matchVersions(clips) {
+  if(clips.length!==3 || clips.some(x=>x.length!==clips[0].length))
+    throw RangeError('need three aligned tracks')
+  const levels=clips.map(x=>measure(x))
+  if(levels.some(m=>!m.rms)) throw Error('empty arrangement')
+  const target=Math.min(.038,...levels.map(p=>.42*p.rms/p.peak))
+  return clips.map((x,i)=>x.map(v=>v*target/levels[i].rms))
+}
+
+// One clock for all versions. A shared fourth track keeps landings identical.
+export function performancePlayer(ctx,clips,landing) {
+  const aligned=matchVersions(clips)
+  const fx=new Float32Array(clips[0].length)
+  for(const pos of [1,5]){
+    const start=Math.round(fx.length*pos/8)
+    for(let j=0;j<landing.length;j++) fx[(start+j)%fx.length]+=landing[j]*.56
+  }
+  const nodes=[...aligned,fx].map((x,i)=>{
+    const src=ctx.createBufferSource(), gain=ctx.createGain()
+    src.buffer=ctx.createBuffer(1,x.length,44100)
+    src.buffer.getChannelData(0).set(x)
+    src.loop=true
+    gain.gain.value=i===0?1:0
+    src.connect(gain)
+    gain.connect(ctx.destination)
+    src.onended=()=>{src.disconnect();gain.disconnect()}
+    return {src,gain}
+  })
+  const start=ctx.currentTime+.04
+  nodes.forEach(({src})=>src.start(start))
+  let closed=false
+  return {
+    choose(index,withLanding=false) {
+      if(closed||![0,1,2].includes(index)) return
+      const now=ctx.currentTime
+      nodes.forEach(({gain},i)=>gain.gain.setTargetAtTime(
+        i===index || (i===3 && withLanding)?1:0,now,.012))
+    },
+    stop(){
+      if(closed) return
+      closed=true
+      const t=ctx.currentTime
+      nodes.forEach(({src,gain})=>{
+        gain.gain.setTargetAtTime(0,t,.007)
+        src.stop(t+.05)
+      })
+    }
+  }
+}

@@ -13,9 +13,9 @@ function ceiling(buffer,limit) {
   return buffer
 }
 
-export async function prepare(T,bpm,style='harbor',floor='step-stone') {
+export async function prepare(T,bpm,style='harbor',floor='step-stone',mode='played') {
   if (style!=='classic') {
-    const music=await arrange(T,style,bpm??styles[style]?.bpm)
+    const music=await arrange(T,style,bpm??styles[style]?.bpm,mode)
     return {music,sounds:foley(T.getContext(),floor)}
   }
   bpm??=112

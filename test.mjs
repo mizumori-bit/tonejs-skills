@@ -1,3 +1,5 @@
+import {instruments,phrasing,soloVoice,pluckBass,groove} from './skills/tonejs-game-audio/assets/performance.mjs'
+import {matchVersions,performancePlayer} from './skills/tonejs-game-audio/assets/compare.mjs'
 import {contact,contactPlan,landingDefaults,actions,surfaces} from './skills/tonejs-game-audio/assets/contact.mjs'
 import {contactBuffers} from './skills/tonejs-game-audio/assets/foley.mjs'
 import {palette} from './skills/tonejs-game-audio/assets/palette.mjs'
@@ -112,3 +114,36 @@ const spatialGame=createGame(ctx,{...bank,sounds:{land:contactBuffers(pcm,landin
 assert(!spatialGame.se('land',pos,0) && spatialGame.se('land',pos,.5),'physical trigger')
 sources.at(-1).onended()
 spatialGame.dispose()
+
+for(const style of Object.keys(instruments)){
+  for(const bpm of [70,112,170]){
+    const grid=phrasing(style,bpm,false), perf=phrasing(style,bpm)
+    assert(grid.length===perf.length && grid.length===26,'note count')
+    assert(grid.every((e,i)=>e.midi===perf[i].midi && e.grid===perf[i].grid &&
+      Math.abs(e.at-perf[i].at)<.015),'bounded timing and shared score')
+    assert(perf.every((e,i)=>e.at+e.length<(perf[i+1]?.at??32*60/bpm)),'gate duration')
+    assert(perf.some(e=>e.vibrato) && perf.some(e=>!e.vibrato),'articulation contrast')
+    assert(perf.some(e=>e.slide)!==(style==='harbor'),'slur routing')
+  }
+  const event=phrasing(style,112)[0]
+  const one=soloVoice(instruments[style],440,event)
+  const two=soloVoice(instruments[style],440,event)
+  assert(one.every((v,i)=>v===two[i]) && measure(one).first>=0 && one.at(-1)===0,'seed and release')
+}
+const plucked=pluckBass(73.42,1.5)
+assert(plucked.at(-1)===0 && measure(plucked).rms>.01,'bass')
+assert(groove(2,0,'kick').shift===0 && groove(2,1,'hat').shift>0,'groove')
+const three=matchVersions([x,x.map(v=>v*.3),x.map(v=>v*.5)])
+assert(three.every(v=>Math.abs(measure(v).rms-.038)<.000001),'three matched')
+ctx.createBuffer=pcm.createBuffer
+const gains=[]
+ctx.createGain=()=>({connect(){},disconnect(){},gain:{setTargetAtTime(value){gains.push(value)}}})
+const player=performancePlayer(ctx,three,Float32Array.of(.14))
+assert(sources.slice(-4).every(s=>s.at===ctx.currentTime+.04 && s.loop),'common start')
+player.choose(2,true)
+assert(gains.join()==='0,0,1,1','land and C')
+player.choose(0,false)
+assert(gains.slice(-4).join()==='1,0,0,0','back to A')
+player.stop()
+player.stop()
+assert(sources.slice(-4).every(s=>s.end>ctx.currentTime),'fade and stop')

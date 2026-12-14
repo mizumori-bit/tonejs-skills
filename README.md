@@ -1,8 +1,17 @@
-# tonejs-skills　v0.3.0
+# tonejs-skills　v0.4.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。前版と同じ主題・操作を使い、音色や編曲の変更を試聴できます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.4.0　同じ曲で音色と奏法を聴き分ける
+
+- [港の夜景 A / B / C 比較](examples/Harbor-ABC-v04.wav)　約14秒。最初の2小節を同じ112 BPMで3回演奏します。A はv0.3のFM鍵盤、B はエレピと弾弦ベース、C はBに音の強弱・長短・リズムの変化を加えた版です。比較区間のRMSを揃えています。
+- [3編曲と大型機の着地](examples/Landing-v04.wav)　約14秒。エレピ → 笛 → 弦リードの順。各編曲の冒頭2小節を取り出し、2小節目に同じ着地音を重ねています。比較用の2ファイルは22.05 kHzモノラル。デモの書き出しは44.1 kHzです。
+
+[試聴ページ](http://127.0.0.1:4173) の「音源を準備」→「3版を同期再生」を押し、A・B・Cを選ぶと、同じ再生位置で切り替わります。旋律やリズムだけでの比較、2・6小節目への着地音の追加もできます。通常再生と保存はCです。3版を合成する初回は時間がかかります。ゲーム中に比較用の3版を常駐させる必要はありません。
+
+[演奏表現の作り方](skills/tonejs-game-audio/references/performance.md) ・ [楽器と演奏パラメータ](skills/tonejs-game-audio/assets/performance.mjs)
 
 ## v0.3.0　材質と着地
 
@@ -28,7 +37,7 @@ npm test
 npm start
 ```
 
-[試聴ページ](http://127.0.0.1:4173) で「音源を準備」を押します。初回比較時には前版の合成も行います。
+[試聴ページ](http://127.0.0.1:4173) で「音源を準備」を押します。初回比較時には前版の合成も行います。以下の「初版と聴き比べる」はv0.1用で、上記の3版比較とは別の機能です。
 
 1. **衝突・ダッシュ** を「比較再生」。通常デモの A は v0.1、B は現行版。接触から金属音が残る時間、空気音の奥で駆動音が上がる瞬間を比べてください。
 2. **戦闘BGM** で「比較再生」を押し、A / B を切り替えます。両方とも Glass Harbor の同じ8小節を112 BPMで同期再生。RMSを合わせるのは比較時のみです。知覚音量の完全一致を保証する処理ではありません。
@@ -45,10 +54,16 @@ npm start
 |編集対象|ファイル|
 |---|---|
 |10種類・計25音のゲーム用SE|[foley.mjs](skills/tonejs-game-audio/assets/foley.mjs)|
-|FM鍵盤、低音、和音、打楽器、空間の響き|[arrange.mjs](skills/tonejs-game-audio/assets/arrange.mjs)|
+|楽器の配置、低音、和音、打楽器、空間の響き|[arrange.mjs](skills/tonejs-game-audio/assets/arrange.mjs)|
 |共通譜面と前版の合成|[score.mjs](skills/tonejs-game-audio/assets/score.mjs)|
 |再生、同時発音、場面遷移|[game.mjs](skills/tonejs-game-audio/assets/game.mjs)|
 |単発音の3D定位、Three.jsカメラとの連携|[space.mjs](skills/tonejs-game-audio/assets/space.mjs)|
+
+## v0.4.0 検証記録
+
+- 旧版の港の3ステムはソフトウェアレンダリングでv0.3とサンプル単位で一致。新音源の3編曲×2モードで非数、無音、端点差、ステム長、ピークを検査。70・112・170 BPMの発音計画でも26音の音程・譜面上の位置を保持。
+- 36秒試験は戦闘BGMに6音を重ねて7音目を抑制。サンプルピーク0.2664、最後の1秒のRMS 0.02078。Tone.js 15.1.22 と web-audio-engine による開発時の値です。
+- テスト本体と画面切替をJavaScriptの模擬環境で確認しました。実ブラウザの操作、出力遅延、負荷、自動スキル選択は未確認です。
 
 ## v0.2.0 時点の検証記録
 

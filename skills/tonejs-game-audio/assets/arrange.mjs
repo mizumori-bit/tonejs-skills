@@ -1,3 +1,4 @@
+import {instruments,phrasing,soloVoice,pluckBass,groove} from './performance.mjs'
 import {harmony,motif} from './score.mjs'
 import {render} from './synth.mjs'
 import {toBuffer} from './foley.mjs'
@@ -20,7 +21,9 @@ function colour(x,bpm,air) {
     mixInto(y,x,t,air*g)
   return y
 }
-export async function arrange(T,style='harbor',bpm=styles[style]?.bpm) {
+export async function arrange(T,style='harbor',bpm=styles[style]?.bpm,mode='played') {
+  const old=mode==='v03', played=mode==='played'
+  if(!['v03','tone','played'].includes(mode)||!Object.hasOwn(styles,style)) throw RangeError('mode or style')
   const cfg=styles[style]
   if(!cfg||!(bpm>=70 && bpm<=170)) throw RangeError('style or bpm')
   const beat=60/bpm, frames=Math.round(32*beat*rate)
@@ -36,49 +39,62 @@ export async function arrange(T,style='harbor',bpm=styles[style]?.bpm) {
   for (let bar=0;bar<8;bar++){
     const [root,...chord]=harmony[bar], p=bar*4
     const f=hz(root)
-    strike(bed,p,'bass'+root,[
+    if(old) strike(bed,p,'bass'+root,[
       {freq:f,wave:'sine',fm:[1,.77,4],a:.014,h:beat*1.6,d:beat*2.6},
       {freq:f*2.004,wave:'triangle',a:.021,lp:460,d:beat*3.5,gain:.35}
     ],.46)
+    else {
+      const effort=played?[.86,.71,.81,.68,.96,.78,.82,.64][bar]:.8
+      const key='bass'+root+'-'+effort
+      if(!cache.has(key)) cache.set(key,pluckBass(f,(played && bar%4===3?2.98:3.76)*beat,effort))
+      mixInto(bed,cache.get(key),p*beat,.54)
+    }
     chord.forEach((n,i)=>{
       const freq=hz(n)
       strike(bed,p+.037*i,'pad'+n,[
         {freq,wave:'sine',a:.18,h:1.74*beat,d:beat*3.5,vib:[.45,.06]},
         {freq:freq*1.004,wave:'saw',a:.28,lp:ruins?650:1050,lpTo:350,d:beat*4.5,gain:.41},
         {freq:freq*.997,wave:'triangle',a:.31,d:beat*4,gain:.39}
-      ],.126)
+      ],.126*(played?[.93,.85,.94,.82,1.13,.98,1.05,.71][bar]:1))
     })
-    motif[bar].forEach((n,i)=>{
+    if(old) motif[bar].forEach((n,i)=>{
       if(n!==null) notes.push([n,p+[0,.75,1.5,2.75][i],[.75,.47,.62,.57][i]])
     })
     const pattern=ruins?[0,3,6]:fast?[0,1,2,3,4,5,6,7]:[0,2,3,5,6,7]
     for (const j of pattern){
       if(bar===7 && j>5) continue
-      const pos=p+j*.5+(j%2?cfg.swing:0)
+      const accent=played?groove(bar,j,'hat'):{shift:0,level:1}
+      const pos=p+j*.5+(j%2?cfg.swing:0)+accent.shift/beat
       const n=fast?root+(j%3===0?12:0):chord[[0,2,1,3,0,1,2,1][j]]
       strike(drive,pos,'pulse'+n,[
         {wave:fast?'saw':'triangle',freq:hz(n),lp:fast?1600:970,lpTo:240,drive:.55,a:.004,d:.56*beat},
         {wave:'sine',freq:hz(n)*2.003,fm:[2,.7,25],a:.002,d:.35*beat,gain:.3}
-      ],j%2?.19:.26)
+      ],(j%2?.19:.26)*accent.level)
       strike(drive,pos,'hat'+j,[
         {wave:ruins?'pink':'metal',freq:507,hp:4400,a:.002,d:j===5?.19:.075},
         {wave:'noise',bp:7900,a:.001,d:.054,gain:.43}
-      ],j%2?.14:.078)
+      ],(j%2?.14:.078)*accent.level)
     }
     for (const k of (fast?[0,1,2,3]:ruins?[0,2.5]:[0,1.5,2.5,bar%2?3.25:3.5])){
       strike(drive,p+k,'kick',[
         {freq:157,to:48,sweep:.118,curve:3.7,drive:.65,d:.34,shape:-5},
         {wave:'pink',bp:2400,d:.024,gain:.44}
-      ],k===0?.74:.57)
+      ],(k===0?.74:.57)*(played?groove(bar,k*2,'kick').level:1))
     }
-    for(const k of (ruins?[2]:[1,3])) strike(drive,p+k+.009,'rim',[
+    for(const k of (ruins?[2]:[1,3])) strike(drive,p+k+.009+(played?groove(bar,k*2,'rim').shift/beat:0),'rim',[
       {wave:'noise',bp:2400,bpTo:1250,d:.17,shape:-4},
       {wave:'noise',at:.013,bp:4300,d:.15,gain:.6},
       {wave:'modal',freq:ruins?265:188,d:.28,modes:[1,1.59,2.13,2.91],gain:.72}
-    ],.34)
+    ],.34*(played?groove(bar,k*2,'rim').level:1))
   }
   // Render one isolated FM key per pitch; reuse it for repeated notes and wrap tails.
   const signal=new Float32Array(frames), samples=new Map()
+  if(!old){
+    for(const event of phrasing(style,bpm,played)){
+      const x=soloVoice(instruments[style],hz(event.midi),event)
+      mixInto(signal,x,event.at,1)
+    }
+  }
   for(const [n,pos,v] of notes){
     if(!samples.has(n)){
       const key=await T.Offline(()=>{

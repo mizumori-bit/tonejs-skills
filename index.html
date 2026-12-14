@@ -12,12 +12,20 @@ button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.
 label{display:inline-block;color:#a1bac9;margin-right:10px}select{max-width:95%}
 output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{margin:8px 0}
 </style>
-<small>GAME AUDIO　/　03</small>
+<small>GAME AUDIO　/　04</small>
 <h1>Glass Harbor</h1>
 <p><a style="color:#7ae5cd" href="/Contact-Lab.html">材質・跳ね返り・大型機の着地を試す →</a>　音源の準備は不要です。</p>
 <button id="go">音源を準備</button><button id="stop">全停止</button>
 <output aria-live="polite">音量を下げてから開始してください</output>
 <main hidden>
+<section><h2>演奏を聴き比べる　/　v0.4</h2>
+<p id="instrument"></p>
+<select id="part" aria-label="演奏比較パート"><option value="battle">戦闘</option><option value="explore">探索</option><option value="signal">旋律</option><option value="bed">低音と和音</option><option value="drive">リズム</option></select>
+<button id="listen">3版を同期再生</button>
+<div id="versions"><button disabled>A　v0.3</button><button disabled>B　音色変更</button><button disabled>C　音色＋奏法</button></div>
+<label><input type="checkbox" id="landing"> 2・6小節目に大型機の着地音を重ねる</label>
+<p>編曲は下の「02」で選択。比較中は同じ再生位置で切替可能です。通常再生とWAV保存には C を使います。</p>
+</section>
 <section><h2>01　初版と聴き比べる</h2>
 <select id="clip" aria-label="比較する音"></select>
 <button id="pair">比較再生</button>
@@ -45,17 +53,49 @@ output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{marg
 <script type="module">
 import {prepare,createGame} from './game.mjs'
 import {check,wav,measure} from './check.mjs'
-import {mix,audition} from './compare.mjs'
+import {mix,audition,performancePlayer} from './compare.mjs'
 import {palette} from './palette.mjs'
 import {render} from './synth.mjs'
 import {floors,footsteps} from './foley.mjs'
-import {styles} from './arrange.mjs'
+import {styles,arrange} from './arrange.mjs'
 const $=s=>document.querySelector(s), status=$('output'), files=new Map()
 const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得',piston:'駆動',land:'大型機の着地'}
 const banks=new Map()
-let ctx,bank,game,pair,source,take=0
+let ctx,bank,game,pair,source,take=0,trio,choice=0
+const versions=[...document.querySelectorAll('#versions button')]
+const takes=new Map()
+function describe(){
+  const k=$('#style').value
+  $('#instrument').textContent=styles[k].title+'　·　'+styles[k].bpm+' BPM　·　'+
+    ({harbor:'エレピの打音と余韻',ruins:'笛の息とロングトーン',transit:'弦の重なりと滑らかな音程移動'})[k]
+}
+function choose(i){
+  choice=i
+  trio?.choose(i,$('#landing').checked)
+  versions.forEach((el,j)=>el.setAttribute('aria-pressed',String(j===i)))
+  status.value=versions[i].textContent+' を再生中'
+}
+versions.forEach((el,i)=>el.onclick=()=>choose(i))
+$('#landing').onchange=()=>{if(trio)choose(choice)}
+$('#part').onchange=()=>{if(trio)stop()}
+$('#listen').onclick=()=>busy(async()=>{
+  const key=$('#style').value
+  if(!takes.has(key)){
+    const old=await arrange(Tone,key,undefined,'v03')
+    const tone=await arrange(Tone,key,undefined,'tone')
+    takes.set(key,[old,tone,bank.music])
+  }
+  const part=$('#part').value
+  const clips=takes.get(key).map(music=>Object.hasOwn(music,part)?
+    music[part].getChannelData(0):mix({music},part))
+  trio=performancePlayer(ctx,clips,bank.sounds.land[0].getChannelData(0))
+  versions.forEach(el=>el.disabled=false)
+  choose(0)
+})
 function add(key,x){files.set(key,x);$('#export').add(new Option(key,key))}
 function stop(){
+  trio?.stop();trio=null
+  versions.forEach(el=>{el.disabled=true;el.setAttribute("aria-pressed","false")})
   game?.dispose();game=null
   pair?.stop();pair=null
   source?.stop();source=null
@@ -67,6 +107,7 @@ function stop(){
 }
 $('#stop').onclick=stop
 function update(){
+  describe()
   files.clear()
   $('#export').replaceChildren()
   const stats=check(bank)
@@ -112,7 +153,7 @@ $('#style').onchange=()=>busy(async()=>{
   status.value='編曲を変更しました。探索または戦闘で再生します'
 })
 $('#floor').onchange=()=>{
-  if(pair) stop()
+  if(pair||trio) stop()
   bank.sounds.step=footsteps(ctx,$('#floor').value)
   update()
 }
@@ -138,7 +179,7 @@ $('#pair').onclick=()=>busy(async()=>{
   }else status.value=names[k]+'　A → B'
 })
 function current(){
-  if(pair||source) stop()
+  if(pair||source||trio) stop()
   return game??=createGame(ctx,bank)
 }
 for(const [k,label] of Object.entries(names)){
