@@ -2,7 +2,7 @@
 
 2026-12-14 時点。選定基準は、編集できるSE、作曲、ゲーム状態との同期、Tone.js、試聴と検査を一つの制作手順で通せるか。公開説明とソースを確認した範囲での比較であり、全製品の実行比較ではない。
 
-## 結論
+## v0.1.0 選定時の結論
 
 既存のブラウザゲームに音を加えるだけなら PlayableIntelligence の game-audio が最も近い。Tone.js によるゲーム用合成は Strata が近い。今回は汎用のコーディングエージェントから使え、Tone.js で音色と譜面を編集し、場面遷移と WAV まで試せる形を優先した。複数の資料を参照し、文章、数値、音色、楽曲、実装は独自に作成。既存のスキル本文・プリセット・音声は転載していない。
 
@@ -34,3 +34,40 @@
 
 - [Tone.js 15.1.22](https://github.com/Tonejs/Tone.js/releases/tag/15.1.22) と [Offline.ts](https://github.com/Tonejs/Tone.js/blob/15.1.22/Tone/core/context/Offline.ts) を参照。Offline のコールバック中はデフォルトコンテキストが切り替わるため、合成を直列化。
 - [web-audio-engine](https://github.com/mohayonao/web-audio-engine) は開発時の検査に使用。ゲームの依存には含めない。
+
+## v0.2.0 追加調査と取り込み
+
+### plinkfx
+
+[パッケージ](https://github.com/maximilianfeix/plinkfx/blob/main/package.json) は調査時点で0.3.0。[原作者の権利表示](https://github.com/maximilianfeix/plinkfx/blob/main/LICENSE-SOUNDS) に従い、音色と測定値はCC0、合成コードはMITとして別々に扱った。初版の「音色は未同梱」は v0.1.0 の記録。v0.2.0 では次の3ファイルを利用した。
+
+|元ファイル|取得時のGit blob SHA|変更|
+|---|---|---|
+|[src/sounds.gen.ts](https://github.com/maximilianfeix/plinkfx/blob/main/src/sounds.gen.ts)|95e8c61b1e029dbf23124826627f29c6f02bb20a|303件の定義を音色名で検索できるオブジェクトへ変換|
+|[library/catalog.gen.json](https://github.com/maximilianfeix/plinkfx/blob/main/library/catalog.gen.json)|a69a06aa5408d4a79c33f8865ba528229236abe8|分類、尺、スペクトル重心、最大LUFS、トゥルーピークを抽出|
+|[src/core/synth.ts](https://github.com/maximilianfeix/plinkfx/blob/main/src/core/synth.ts)|634d18323849b8249b6150bebd398d2fb3b60cf3|型注釈を除いてブラウザ用ESモジュール化。MIT表示を先頭に収録|
+
+足音12種類の例。下記は原作者による基準音の値。周波数はスペクトル重心であり、基音とは異なる。
+
+|素材|秒|Hz|設計で区別する点|
+|---|---:|---:|---|
+|step-grass|0.24|3951|pink / pink / pink / crunch / brown|
+|step-stone|0.24|2094|pink / noise / noise / brown|
+|step-wood|0.22|960|pink / modal / noise / noise / brown|
+|step-metal|0.69|2491|pink / modal / metal / noise|
+|step-snow|0.17|3808|pink / crunch / pink|
+|step-gravel|0.23|2538|pink / crunch / noise / noise / noise / noise / brown|
+|step-water|0.15|3428|pink / noise / sine|
+|step-sand|0.15|2560|pink / pink / noise|
+|step-retro|0.04|5457|crunch|
+|step-heavy|0.7|1007|pink / noise / noise / sine / noise / brown|
+|step-carpet|0.15|1395|pink / noise / brown|
+|step-mud|0.16|1096|pink / noise / sine|
+
+### Tone.js Presets
+
+[一覧](https://github.com/Tonejs/Presets/blob/master/scripts/PresetList.js) の5種24ファイルで音量包絡を調査。JSON自体の転載はしていない。例として [Kalimba](https://github.com/Tonejs/Presets/blob/master/instrument/FMSynth/Kalimba.json) は音量の減衰2秒に対して変調の減衰0.2秒。[Marimba](https://github.com/Tonejs/Presets/blob/master/instrument/Synth/Marimba.json) は立上り1 ms、減衰1.2秒、サステイン0。[DelicateWindPart](https://github.com/Tonejs/Presets/blob/master/instrument/Synth/DelicateWindPart.json) は立上り2秒。初期値をそのまま混ぜると発音の前後関係が変わる。デモの鍵盤は音量と変調の減衰を0.44秒と0.137秒に分離し、和音は0.18–0.31秒かけて立ち上げた。いずれも制作上の判断で物理的な実測値ではない。
+
+### 位置と距離
+
+[Three.js AudioListener](https://threejs.org/docs/pages/AudioListener.html) と [Web Audio PannerNode](https://developer.mozilla.org/en-US/docs/Web/API/PannerNode/distanceModel) を参照。UIと曲は固定し、ワールド内の単発音だけを空間化した。カメラの親の回転も含めてワールド座標で向きを渡す。

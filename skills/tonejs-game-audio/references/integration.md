@@ -1,6 +1,6 @@
 # 実装と検査
 
-Tone.js 15.1.22 を使った例。assets の3ファイルを同じ階層へコピーする。既存アプリでは Tone の二重読み込みを避け、既存のオーディオコンテキストと音量バスを使う。
+Tone.js 15.1.22 を使った例。assets の全 .mjs ファイルを同じ階層へコピーする。既存アプリでは Tone の二重読み込みを避け、既存のオーディオコンテキストと音量バスを使う。
 
 ```js
 import * as Tone from 'tone'
@@ -20,14 +20,28 @@ game.battle(true)       // 次の小節でリズムを追加
 const bytes = wav(bank.sounds.accept[0].getChannelData(0))
 ```
 
-単発音だけなら score.mjs の effect(Tone,'accept') を await し、戻り値の get() から AudioBuffer を得る。これはバス用のピーク調整前。書き出し前に measure で確認する。全体の prepare は 70–170 BPM に対応。Tone.Offline の呼び出しは直列にし、コールバック内で非同期の読み込みをしない。既存ゲームが既に音を鳴らす場合は別ページで事前に WAV を出力する選択肢もある。
+新版の単発音は foley.mjs の designs と synth.mjs の render を使う。前版の単発音だけなら score.mjs の effect(Tone,'accept') を await し、戻り値の get() から AudioBuffer を得る。これはバス用のピーク調整前。書き出し前に measure で確認する。全体の prepare は 70–170 BPM に対応。Tone.Offline の呼び出しは直列にし、コールバック内で非同期の読み込みをしない。既存ゲームが既に音を鳴らす場合は別ページで事前に WAV を出力する選択肢もある。
 
 ## 再生と負荷
 
 - 合成は Tone.Oscillator / Filter / Gain とシード付きノイズで行う。再生は Tone のコンテキスト上の AudioBufferSourceNode を発音ごとに作る。3本のループを同じ時刻で開始し、ゲーム側からは状態変更時だけ呼ぶ。
 - 同じ小節への変更は最後の指定を優先する。次の境界まで15 ms未満ならその次へ送る。最初から戦闘のときは開始直後に battle(true) を呼ぶ。
-- SE は最大6声。発音が拒否されたら se は false。優先順位制御と3D定位は未実装。Three.js に組み込む場合は UI を固定し、世界音のみ距離や左右位置を反映する。カメラ・リスナーの重複生成を避ける。
+- SE は最大6声。発音が拒否されたら se は false。優先順位制御は未実装。Three.js に組み込む場合は UI を固定し、世界音のみ距離や左右位置を反映する。カメラ・リスナーの重複生成を避ける。
 - 音量上限の目安は 0.78 × (6 × 0.53 × 0.23 + 3 × 0.48 × 0.24) ≈ 0.84。単一インスタンス、等倍再生の線形和で、他音源やリサンプリングのピークは含まない。共有マスターの余裕も測る。
+
+## Three.js の位置と向きを反映する
+
+```js
+import {cameraListener} from './space.mjs'
+const sync = cameraListener(Tone.getContext().rawContext,camera)
+// レンダリングループでカメラ移動後に sync()
+const contact = actor.position.clone()
+actor.getWorldPosition(contact)
+game.se('impact', contact) // 発音時のワールド座標を記録
+game.se('accept')          // UI は空間化しない
+```
+
+既存の THREE.AudioListener が同一コンテキストを管理している場合、sync は追加しない。1単位を1 m と仮定。左右は equalpower、距離は inverse、基準2 m、減衰係数1.2。正面・左右・遠方で比較し、カメラを反転させて位置を確かめる。音源は発音位置に留まる。移動する連続音には別途追従処理が必要。遮蔽やHRTFは含めない。
 
 ## 合格条件
 
