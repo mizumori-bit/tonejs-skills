@@ -1,0 +1,281 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reference Lab · Tone.js Skills</title>
+<style>
+body{max-width:800px;margin:6vh auto;padding:0 5%;background:#091520;color:#ebf5ff;font:16px/1.65 system-ui}
+h1{font-size:42px;letter-spacing:-.05em;margin:0}small,output{color:#7ae5cd}p,label{color:#a4bdd0}canvas{width:100%;background:#102330;border-radius:12px;margin-top:20px}
+button,select,input{font:inherit;color:inherit;background:#1a3446;border:1px solid #36556a;padding:.5rem;border-radius:7px;margin:5px 3px;max-width:90%}
+input[type=number]{width:5em}button{cursor:pointer}button:hover{border-color:#7ae5cd}button:disabled{opacity:.4}
+#run{background:#7ae5cd;color:#09232b;font-weight:bold}output{display:block;margin:12px 0}section{padding:12px 0;border-top:1px solid #36556a}
+</style>
+<small>GAME AUDIO　 /　 EXPERIMENT 01</small><h1>Reference Lab</h1>
+<p>短い効果音を選び、音程とノイズから組み立て直します。ファイルは端末内だけで処理します。音量を下げてから再生してください。</p>
+<input id="file" type="file" accept="video/mp4,audio/*"><button id="stop">停止</button>
+<canvas width="1000" height="150" id="wave"></canvas>
+<label>開始 秒<input type="number" id="start" value="0" step=".01" min="0"></label>
+<label>長さ 秒<input type="number" id="len" value="6" step=".01" min=".05" max="12"></label>
+<button id="run" disabled>解析して合成</button>
+<output id="msg" aria-live="polite">MP4 または音声ファイルを選択してください。波形をクリックすると開始位置が変わります。</output>
+<section><label>音程 <input id="pitch" type="range" min="0" max="2" step=".05" value="1"></label>
+<label>ノイズ <input id="noise" type="range" min="0" max="2" step=".05" value="1"></label>
+<select id="room" aria-label="空間"><option value="open">屋外</option><option value="hall">格納庫</option><option value="cabin">機内</option></select>
+<p>最長12秒。比較時は同じ長さでRMSを合わせます。BとCは波形を使わず、分析値から生成します。音声や伴奏も合成に含まれるため、単独のSEを選ぶと比較しやすくなります。</p>
+<div><button disabled id="a">A　原音</button><button disabled id="b">B　再合成</button><button disabled id="c">C　再合成＋空間</button></div>
+<button disabled id="dry">B をWAV保存</button><button disabled id="wet">C をWAV保存</button><button disabled id="json">分析値をJSON保存</button></section>
+<script>
+'use strict'
+// Mix once at load time. All filter state is local, PCM is 44.1 kHz.
+const SR=44100
+const rooms={
+  open:{title:'屋外',cut:2350,delay:1.25,feedback:.27,returnLevel:.34},
+  hall:{title:'格納庫',cut:1940,delay:1,feedback:.69,returnLevel:.82},
+  cabin:{title:'機内',cut:1620,delay:.36,feedback:.31,returnLevel:.44}
+}
+// gain, high-band pan, send, low shelf, high shelf, highpass Hz
+const channels={
+  bed:[.98,-.12,.48,1.11,.84,27],
+  signal:[1.08,.14,.31,.89,1.09,108],
+  answer:[1.11,-.53,.49,.78,1.12,132],
+  drive:[.97,.06,.17,1.06,.94,32]
+}
+const sends={step:.23,dash:.32,impact:.43,land:.55,piston:.37}
+const pole=hz=>1-Math.exp(-2*Math.PI*hz/SR)
+const mixLevels={master:.78,music:.48,fx:.53}
+const duckEvents={land:[.66,.14],impact:[.77,.085],reward:[.71,.26]}
+
+function stereo(ctx,frames){return ctx.createBuffer(2,frames,SR)}
+
+// Parallel early reflections and four damped delay lines. Decorrelate only
+// the room return. Roll off both sub-bass and the top before the delays.
+function roomProcessor(room){
+  const early=new Float32Array(4096)
+  const taps=[.017,.031,.046,.067].map(t=>Math.round(t*room.delay*SR))
+  const delays=[.0391,.0473,.0557,.0613].map(t=>new Float32Array(Math.round(t*room.delay*SR)))
+  let cursor=0,lo=0,hi=0
+  const air=pole(room.cut),bass=pole(185)
+  const weightsL=[.36,-.24,.28,.17],weightsR=[-.22,.31,.18,-.35]
+  const frame=new Float64Array(2)
+  return x=>{
+    lo+=bass*(x-lo)
+    hi+=air*(x-lo-hi)
+    early[cursor&4095]=hi
+    const a=early[(cursor-taps[0])&4095],b=early[(cursor-taps[1])&4095]
+    const c=early[(cursor-taps[2])&4095],d=early[(cursor-taps[3])&4095]
+    let l=.84*a-.47*c+.16*d,r=.82*b+.41*d-.22*a
+    for(let j=0;j<4;j++){
+      const line=delays[j],i=cursor%line.length
+      const v=line[i]
+      line[i]=hi+room.feedback*(v*.72+line[(i+1)%line.length]*.28)
+      l+=v*weightsL[j]
+      r+=v*weightsR[j]
+    }
+    cursor++
+    frame[0]=l*room.returnLevel
+    frame[1]=r*room.returnLevel
+    return frame
+  }
+}
+function worldSound(ctx,source,id,room){
+  const send=Object.hasOwn(sends,id)?sends[id]:0
+  if(!send) return source
+  const x=source.getChannelData(0)
+  const n=x.length+Math.round(SR*(room.feedback>.5?.88:.31))
+  const b=ctx.createBuffer(1,n,SR), y=b.getChannelData(0), wet=roomProcessor(room)
+  let dc=0,low=0,post=0
+  const hp=pole(22),lo=pole(190),lp=pole(id==='step'?5700:4350)
+  for(let i=0;i<n;i++){
+    const v=x[i]??0
+    dc+=hp*(v-dc)
+    low+=lo*(v-dc-low)
+    const sum=.96*(v-dc)+.25*low
+    post+=lp*(Math.tanh(2.22*sum)/2.1-post)
+    const tail=wet(post)
+    const val=post+send*.5*(tail[0]+tail[1])
+    y[i]=.229*Math.tanh(val/.229)*Math.min(1,(n-i-1)/240)
+  }
+  return b
+}
+
+// Analysis parameters only. No waveform or phase samples in the model.
+const N=2048,H=256,edges=[0,130,280,530,950,1600,2600,4200,6600,9800,14500,20000]
+function fft(a,b){
+ for(let i=1,j=0;i<N;i++){
+  let k=N>>1
+  while(j&k){j^=k;k>>=1}
+  j^=k
+  if(i<j)[a[i],a[j]]=[a[j],a[i]]
+ }
+ for(let n=2;n<=N;n*=2){
+  const co=Math.cos(-2*Math.PI/n),si=Math.sin(-2*Math.PI/n)
+  for(let i=0;i<N;i+=n){
+   let c=1,s=0
+   for(let j=i;j<i+n/2;j++){
+    const k=j+n/2,u=c*a[k]-s*b[k],v=c*b[k]+s*a[k]
+    a[k]=a[j]-u;b[k]=b[j]-v;a[j]+=u;b[j]+=v
+    const next=c*co-s*si;s=s*co+c*si;c=next
+   }
+  }
+ }
+}
+function analyze(x){
+ const frames=[],win=Float64Array.from({length:N},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/N))
+ const a=new Float64Array(N),b=new Float64Array(N)
+ for(let t=0;t<x.length+H;t+=H){
+  let energy=0
+  for(let i=0;i<H;i++)energy+=(x[i+t]||0)**2
+  for(let i=0;i<N;i++)a[i]=win[i]*(x[t+i-N/2]||0)
+  b.fill(0);fft(a,b)
+  for(let i=0;i<N/2;i++)a[i]=Math.hypot(a[i],b[i])*4/N
+  const peaks=[],used=new Uint8Array(N/2)
+  for(let i=2;i<700;i++){
+   if(a[i]>1e-6 && a[i]>a[i-1] && a[i]>=a[i+1] &&
+    a[i]>2.3*(a[i-2]+a[i+2])*.5)peaks.push(i)
+  }
+  const tones=[]
+  for(const i of peaks.sort((i,j)=>a[j]-a[i])){
+   if(used[i])continue
+   const l=Math.log(a[i-1]+1e-14),m=Math.log(a[i]),r=Math.log(a[i+1]+1e-14)
+   const d=.5*(l-r)/(l-2*m+r||1)
+   tones.push([+((i+d)*SR/N).toFixed(1),+Math.exp(m-.25*(l-r)*d).toPrecision(4)])
+   used.fill(1,i-2,i+3)
+   if(tones.length===14)break
+  }
+  let band=0
+  const noise=edges.slice(1).map(()=>0)
+  for(let i=1;i<N/2;i++){
+   if(i*SR/N>=edges[band+1])band++
+   if(band>=noise.length)break
+   if(!used[i])noise[band]+=a[i]**2/3
+  }
+  frames.push({tones,noise:noise.map(v=>+Math.sqrt(v).toPrecision(4)),rms:+Math.sqrt(energy/H).toPrecision(4)})
+ }
+ return {version:1,rate:SR,hop:H,length:x.length,edges,frames}
+}
+function synth(model,toneGain=1,noiseGain=1){
+ const y=new Float32Array(model.length)
+ let seed=125,prev=[]
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)*2-1
+ const filters=edges.slice(1).map((hi,i)=>{
+  const lo=edges[i],w=2*Math.PI*(lo+hi)/2/SR,alpha=Math.sin(w)*(hi-lo)/(hi+lo)
+  const k=alpha/(1+alpha),p=2*Math.cos(w)/(1+alpha),q=2*k-1
+  let u=0,v=0,h=0,j=0
+  return ()=>{const x=rand(),z=k*(x-v)+p*h+q*j;v=u;u=x;j=h;h=z;return z*Math.sqrt(3/k)}
+ })
+ for(let t=0;t<y.length;t+=H){
+  const f=model.frames[t/H],g=model.frames[t/H+1],next=[]
+  for(const [hz,amp] of g.tones){
+   let best=-1,dist=Math.max(55,hz*.075)
+   prev.forEach((o,i)=>{const d=Math.abs(o.hz-hz);if(d<dist){best=i;dist=d}})
+   const o=best<0?{hz,amp:0,phase:rand()*Math.PI}:prev.splice(best,1)[0]
+   next.push({hz,amp,phase:o.phase,start:o.hz,vol:o.amp})
+  }
+  const voices=next.concat(prev.map(o=>({...o,start:o.hz,vol:o.amp,amp:0})))
+  for(let i=0;i<H&&i+t<y.length;i++){
+   const r=i/H
+   let a=0,b=0
+   for(const o of voices){
+    a+=Math.sin(o.phase)*(o.vol+(o.amp-o.vol)*r)
+    o.phase+=2*Math.PI*(o.start+(o.hz-o.start)*r)/SR
+   }
+   for(let k=0;k<filters.length;k++)b+=filters[k]()*(f.noise[k]+r*(g.noise[k]-f.noise[k]))
+   const envelope=f.rms+r*(g.rms-f.rms)
+   const scale=envelope/(envelope+.000005)
+   y[t+i]=(toneGain*a+noiseGain*b)*scale*Math.min(1,(t+i)/48,(y.length-t-i-1)/220)
+  }
+  prev=next
+ }
+ return y
+}function wav(x,rate=44100) {
+  const tracks=Array.isArray(x)&&x[0] instanceof Float32Array?x:[x]
+  const count=tracks.length,n=tracks[0].length
+  if(count>2||!n||tracks.some(t=>t.length!==n)) throw RangeError('invalid PCM length')
+  const bytes=new Uint8Array(44+n*count*2), d=new DataView(bytes.buffer)
+  const tag=(offset,s)=>[...s].forEach((c,i)=>d.setUint8(offset+i,c.charCodeAt(0)))
+  const u32=(p,v)=>d.setUint32(p,v,true), u16=(p,v)=>d.setUint16(p,v,true)
+  tag(0,'RIFF');u32(4,bytes.length-8);tag(8,'WAVE');tag(12,'fmt ')
+  u32(16,16);u16(20,1);u16(22,count);u32(24,rate);u32(28,rate*2*count)
+  u16(32,2*count);u16(34,16);tag(36,'data');u32(40,n*count*2)
+  for(let c=0;c<count;c++)tracks[c].forEach((v,i)=>{
+    if (!Number.isFinite(v) || Math.abs(v)>1) throw Error('Invalid PCM')
+    d.setInt16(44+(i*count+c)*2,Math.round(v*32767),true)
+  })
+  return bytes
+}
+
+const $=id=>document.getElementById(id)
+let ctx,source,data,model,clips,ref
+function stop(){if(source){source.stop();source.disconnect();source=null}}
+function enable(on){for(const k of ['a','b','c','dry','wet','json'])$(k).disabled=!on}
+function draw(){
+ const g=$('wave').getContext('2d')
+ g.clearRect(0,0,1000,150)
+ if(!data)return
+ const k=data.length/1000
+ g.fillStyle='#23535a';g.fillRect(+$('start').value*SR/k,0,+$('len').value*SR/k,150)
+ g.fillStyle='#7ae5cd'
+ for(let i=0;i<1000;i++){
+  let p=0
+  for(let j=Math.floor(i*k);j<Math.floor((i+1)*k);j+=Math.max(1,Math.floor(k/160)))p=Math.max(p,Math.abs(data[j]))
+  g.fillRect(i,75-71*p,1,1+142*p)
+ }
+}
+function reset(){stop();enable(false);model=null;draw()}
+$('start').oninput=$('len').oninput=reset
+$('wave').onclick=e=>{if(data){$('start').value=(data.length/SR*e.offsetX/$('wave').clientWidth).toFixed(3);reset()}}
+$('stop').onclick=stop
+$('file').onchange=async()=>{
+ const file=$('file').files[0]
+ if(!file)return
+ data=null;reset();$('run').disabled=true;$('file').disabled=true
+ $('msg').textContent='読み込み中…'
+ try{
+  ctx??=new AudioContext({sampleRate:SR})
+  const b=await ctx.decodeAudioData(await file.arrayBuffer())
+  data=new Float32Array(b.length)
+  for(let c=0;c<b.numberOfChannels;c++){
+   const ch=b.getChannelData(c)
+   for(let i=0;i<data.length;i++)data[i]+=ch[i]/b.numberOfChannels
+  }
+  $('start').value=0;$('len').value=Math.min(12,b.duration).toFixed(3)
+  draw();$('msg').textContent='全長 '+b.duration.toFixed(2)+' 秒。範囲を選び「解析して合成」を押してください。'
+  $('run').disabled=false
+ }catch(e){$('msg').textContent='音声を読み込めません。Chromeで開くかWAVを指定してください。 '+e.message}
+ finally{$('file').disabled=false}
+}
+function peak(x){let p=0;for(const v of x)p=Math.max(p,Math.abs(v));return p}
+function update(){
+ if(!model)return
+ stop();enable(false)
+ const y=synth(model,+$('pitch').value,+$('noise').value),p=peak(y)
+ if(!(p>1e-8)){$('msg').textContent='無音です。範囲やスライダーを変更してください。';return}
+ const dry=y.map(v=>v*.22/p)
+ const wet=worldSound(ctx,{getChannelData:()=>dry},'impact',rooms[$('room').value]).getChannelData(0)
+ const list=[ref,dry,wet],rms=list.map(x=>Math.sqrt(x.reduce((s,v)=>s+v*v,0)/wet.length))
+ const target=Math.min(.055,...list.map((x,i)=>.6*rms[i]/peak(x)))
+ clips=list.map((x,i)=>x.map(v=>v*target/rms[i]))
+ const f=model.frames.reduce((a,b)=>(a.tones.length?a.rms:0)>(b.tones.length?b.rms:0)?a:b)
+ $('msg').textContent='合成完了　'+(ref.length/SR).toFixed(2)+' 秒　音程が強い区間のピーク周波数　'+(f.tones.slice(0,4).map(t=>t[0]+' Hz').join('、')||'なし')
+ enable(true)
+}
+$('room').onchange=$('pitch').onchange=$('noise').onchange=update
+$('run').onclick=()=>{
+ reset()
+ const t=Math.max(0,Math.round(+$('start').value*SR))
+ ref=data.slice(t,t+Math.round(Math.min(12,Math.max(.05,+$('len').value))*SR))
+ if(ref.length<1000||peak(ref)<1e-6){$('msg').textContent='音のある範囲を指定してください。';return}
+ model=analyze(ref);update()
+}
+;['a','b','c'].forEach((id,i)=>$(id).onclick=async()=>{
+ await ctx.resume();stop();source=ctx.createBufferSource()
+ source.buffer=ctx.createBuffer(1,clips[i].length,SR)
+ source.buffer.getChannelData(0).set(clips[i])
+ source.connect(ctx.destination);source.start()
+})
+function save(name,body,type){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([body],{type}));a.download=name;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+$('dry').onclick=()=>save('Resynth.wav',wav(clips[1]),'audio/wav')
+$('wet').onclick=()=>save('Resynth-'+$('room').value+'.wav',wav(clips[2]),'audio/wav')
+$('json').onclick=()=>save('Reference.json',JSON.stringify({...model,settings:{tone:+$('pitch').value,noise:+$('noise').value,room:$('room').value}}),'application/json')
+</script></html>
