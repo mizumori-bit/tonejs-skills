@@ -20,7 +20,7 @@ export function check(bank) {
       const m=measure(b.getChannelData(0))
       const music=Object.hasOwn(bank.music,key)
       if (b.sampleRate!==44100 || b.numberOfChannels!==1 || m.first<0 ||
-          m.peak>(music?.24001:.23001) || m.seam>.002 ||
+          m.peak>(key==='answer'?.12001:music?.24001:.23001) || m.seam>.002 ||
           (music && b.length!==frames)) throw Error('Audio QA failed '+key+' '+i)
       rows[key+'-'+i]=m
     })

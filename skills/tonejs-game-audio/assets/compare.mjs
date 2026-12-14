@@ -1,9 +1,10 @@
 import {measure} from './check.mjs'
 
-export function mix(bank,mode='battle'){
+export function mix(bank,mode='battle',includeAnswer=true){
   const {bed,signal,drive}=bank.music
   const x=bed.getChannelData(0),y=signal.getChannelData(0),z=drive.getChannelData(0)
-  return x.map((v,i)=>.48*.78*(v+y[i]+(mode==='battle'?z[i]:0)))
+  const reply=includeAnswer && bank.music.answer?.getChannelData(0)
+  return x.map((v,i)=>.48*.78*(v+y[i]+(reply?reply[i]:0)+(mode==='battle'?z[i]:0)))
 }
 
 // Equal energy in the same time window. Keep a common peak margin.
@@ -100,4 +101,12 @@ export function performancePlayer(ctx,clips,landing) {
       })
     }
   }
+}
+
+// Repeat the short reference exactly twice on the longer loop's frame grid.
+export function repeatReference(short,frames){
+  if(!short.length||Math.abs(2*short.length-frames)>1) throw RangeError('incompatible loop lengths')
+  const out=new Float32Array(frames)
+  for(let i=0;i<frames;i++) out[i]=short[i%short.length]
+  return out
 }

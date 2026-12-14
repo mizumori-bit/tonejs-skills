@@ -33,7 +33,7 @@ toBuffer はピークを抑える。強弱を比較する場合は元のPCMを�
 
 ## 変更の切り分け
 
-assets/arrange.mjs の arrange(Tone,style,bpm,mode) に同じ編曲名とテンポを渡して比較する。v03 は旧FM鍵盤、tone は新しい旋律・ベース音源と基本の強弱、played はさらに奏法・リズムの強弱を適用する。音源固有の立上りと余韻はBの段階で変わる。
+楽器の比較には旧譜を固定して使う。既定の composed は別の16小節譜なので混ぜない。assets/arrange.mjs の arrange(Tone,style,bpm,mode) に同じ編曲名とテンポを渡して比較する。v03 は旧FM鍵盤、tone は新しい旋律・ベース音源と基本の強弱、played はさらに奏法・リズムの強弱を適用する。音源固有の立上りと余韻はBの段階で変わる。
 
 - A → B は打音、息、倍音、低音弦の余韻。B → C はフレーズの山と終わり方、つながり、打楽器の強拍と弱拍を聞く。
 - matchVersions で全体のRMSを合わせ、performancePlayer で同じ時刻に3版を回す。choose(0〜2, true) で同一の着地音を2・6小節目に重ねる。最後に stop() する。

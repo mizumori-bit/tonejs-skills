@@ -1,3 +1,4 @@
+import {tide} from './composition.mjs'
 import {pointSource} from './space.mjs'
 import {foley} from './foley.mjs'
 import {arrange,styles} from './arrange.mjs'
@@ -13,10 +14,11 @@ function ceiling(buffer,limit) {
   return buffer
 }
 
-export async function prepare(T,bpm,style='harbor',floor='step-stone',mode='played') {
+export async function prepare(T,bpm,style='harbor',floor='step-stone',mode='composed',score=tide) {
   if (style!=='classic') {
-    const music=await arrange(T,style,bpm??styles[style]?.bpm,mode)
-    return {music,sounds:foley(T.getContext(),floor)}
+    const music=await arrange(T,style,bpm??styles[style]?.bpm,mode,score)
+    const bars=mode==='composed'?score.length:8
+    return {music,bars,sounds:foley(T.getContext(),floor)}
   }
   bpm??=112
   const music = {}, sounds = {}
@@ -40,23 +42,41 @@ export function createGame(ctx, bank, output=ctx.destination) {
   const master=bus(output,.78), fx=bus(master,.53), music=bus(master,.48)
   const drive=bus(music,0)
   const active=new Set(), loops=[], last=new Map(), next=new Map()
-  const bar=bank.music.bed.duration/8
-  let epoch, pending, from=false, closed=false, target=false
-  function play(buffer,out,time,loop=false,position) {
+  const answer=bus(music,1)
+  const bar=bank.music.bed.duration/(bank.bars??8)
+  let epoch, startTime, pending, from=false, closed=false, target=false
+  function play(buffer,out,time,loop=false,position,offset=0) {
     const s=ctx.createBufferSource()
     s.buffer=buffer
     s.loop=loop
     const p=position?pointSource(ctx,out,position):null
     s.connect(p??out)
     s.onended=()=>{active.delete(s);s.disconnect();p?.disconnect()}
-    s.start(time)
+    s.start(time,offset)
     return s
   }
-  function start() {
+  function start(firstBar=0) {
     if (closed || loops.length) return false
-    epoch=ctx.currentTime+.035
-    for (const key of stems) loops.push(play(bank.music[key],key==='drive'?drive:music,epoch,true))
+    if(!Number.isInteger(firstBar)||firstBar<0||firstBar>=(bank.bars??8)) throw RangeError('bar')
+    const when=ctx.currentTime+.035, offset=firstBar*bar
+    epoch=when-offset
+    startTime=when
+    if(firstBar){
+      music.gain.setValueAtTime(0,when)
+      music.gain.linearRampToValueAtTime(.48,when+.012)
+    }
+    for (const key of stems) loops.push(play(bank.music[key],key==='drive'?drive:music,when,true,null,offset))
+    if(bank.music.answer) loops.push(play(bank.music.answer,answer,when,true,null,offset))
     return true
+  }
+  function response(on){
+    if(closed || !bank.music.answer) return false
+    answer.gain.setTargetAtTime(on?1:0,ctx.currentTime,.012)
+    return true
+  }
+  function position(){
+    if(closed || !loops.length) return null
+    return Math.floor((Math.max(ctx.currentTime,startTime)-epoch)/bar+1e-9)%(bank.bars??8)
   }
   function battle(on) {
     if (closed || !loops.length || target===!!on) return false
@@ -97,5 +117,5 @@ export function createGame(ctx, bank, output=ctx.destination) {
     loops.length=0
     active.clear()
   }
-  return {start,battle,se,dispose}
+  return {start,battle,se,dispose,response,position}
 }

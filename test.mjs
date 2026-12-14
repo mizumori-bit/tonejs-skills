@@ -1,3 +1,5 @@
+import {validateScore,tide,lineEvents} from './skills/tonejs-game-audio/assets/composition.mjs'
+import {repeatReference,mix} from './skills/tonejs-game-audio/assets/compare.mjs'
 import {instruments,phrasing,soloVoice,pluckBass,groove} from './skills/tonejs-game-audio/assets/performance.mjs'
 import {matchVersions,performancePlayer} from './skills/tonejs-game-audio/assets/compare.mjs'
 import {contact,contactPlan,landingDefaults,actions,surfaces} from './skills/tonejs-game-audio/assets/contact.mjs'
@@ -16,12 +18,13 @@ const events=[], sources=[]
 const ctx={
   currentTime:0, destination:{},
   createGain(){return {connect(){},disconnect(){},gain:{
+    setTargetAtTime(v,t){events.push(["target",v,t])},
     cancelScheduledValues(t){events.push(['cancel',t])},
     setValueAtTime(v,t){events.push(['set',v,t])},
     linearRampToValueAtTime(v,t){events.push(['fade',v,t])}
   }}},
   createBufferSource(){
-    const s={connect(){},disconnect(){},start(t){this.at=t},stop(t){this.end=t}}
+    const s={connect(){},disconnect(){},start(t,offset){this.at=t;this.offset=offset},stop(t){this.end=t}}
     sources.push(s)
     return s
   }
@@ -147,3 +150,32 @@ assert(gains.slice(-4).join()==='1,0,0,0','back to A')
 player.stop()
 player.stop()
 assert(sources.slice(-4).every(s=>s.end>ctx.currentTime),'fade and stop')
+
+assert(validateScore(tide)===64,'16 bars')
+assert(tide[0].lead.map(x=>x[1]).join()===tide[12].lead.map(x=>x[1]).join(),'return')
+for(const bad of [{lead:[[0,60,2],[1,62,.5]]},{answer:[[3.9,62,.4]]},
+  {voicing:[38,52,52,62,67]},{energy:0},{lead:[[NaN,65,1]]}]){
+  let rejected=false
+  try {validateScore([{...tide[0],...bad}])} catch(e){rejected=e instanceof RangeError}
+  assert(rejected,'invalid score')
+}
+for(const part of ['lead','answer']) for(const bpm of [70,86,112,144,170]){
+  const notes=lineEvents(tide,part,'ruins',bpm)
+  assert(notes.length>20 && notes.every((e,i)=>e.at>=0 && e.at+e.length<=64*60/bpm &&
+    (!i||e.at>notes[i-1].at)),'note bounds')
+}
+assert(repeatReference(x,8)[5]===x[1] && repeatReference(x,7).length===7,'reference repeat')
+const music5={...bank.music,answer:buf}, compositionBank={music:music5,bars:16,sounds:{}}
+const seekCtx={...ctx,currentTime:0,createGain(){return {connect(){},gain:{
+ setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){},setTargetAtTime(){}}}}}
+const session=createGame(seekCtx,compositionBank)
+assert(session.start(8) && session.position()===8,'seek to development')
+assert(sources.slice(-4).every(s=>s.offset===8 && s.at===.035),'synchronous fourth stem')
+seekCtx.currentTime=.4
+assert(Math.abs(session.battle(true)-1.035)<1e-6,'boundary is one bar')
+assert(session.response(false) && session.response(true),'answer mute')
+seekCtx.currentTime=8.04
+assert(session.position()===0,'wrap')
+session.dispose()
+assert(session.position()===null,'stopped')
+assert(mix(compositionBank,'battle')[1]>mix(compositionBank,'battle',false)[1],'answer in mix')

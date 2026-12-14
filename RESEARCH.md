@@ -85,3 +85,9 @@
 - [Faust Physical Models](https://faustlibraries.grame.fr/libs/physmodels/) の弦と管の励起パラメータを参考に、低音弦では弾く位置とループ内の減衰、笛では息の強さとビブラートの入りを別に設定した。弦は分数遅延を含むKarplus–Strong型の合成と基音の混合。笛と弦リードは倍音・ノイズの合成で、管や弓の完全な物理モデルではない。
 - [Magenta Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) のように、打点の時間差とベロシティを別に扱う設計。演奏データや学習済みモデルは同梱・利用していない。拍ごとの値はこの曲用に設定した。
 - 比較は同一譜面で行い、音源差と奏法差が順に聞けるようにした。基準版の再現性は3ステムで確認した。強弱を含む演奏全体のRMSを揃えても知覚音量が完全に同じとは限らない。
+
+## v0.5.0 作曲と編曲
+
+[Codex Game Music Skill](https://github.com/sora16bit/codex-game-music-skill) の場面別の動機・演奏設計、[music-skill](https://github.com/owoevan-dev/music-skill) の編集可能な音符・区間・ステムという考え方を再確認した。音符やコードは転載していない。Glass Harbor の旧主題から16小節を新たに構成し、編曲ごとに同じ音符を異なる音色で鳴らす。対旋律を独立させ、同じ再生位置のまま有無を切り替えられる。
+
+曲の新旧比較では旧曲を2回反復し、テンポが同じでも丸めで生じ得る1サンプルの長さの差を吸収する。譜面の検証は音域、開始、長さ、強さ、同一声部内の重複などが対象。音楽性の自動判定ではない。

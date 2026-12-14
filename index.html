@@ -11,49 +11,60 @@ button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.
 [aria-pressed=true]{color:#081522;background:#7ae5cd}button:focus-visible{outline:2px solid white}
 label{display:inline-block;color:#a1bac9;margin-right:10px}select{max-width:95%}
 output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{margin:8px 0}
+#sections{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0}
+#sections button{padding:10px 3px;font-size:14px}
+#sections span{display:block;font-size:12px}
+#formNote{min-height:3.2em}
 </style>
-<small>GAME AUDIO　/　04</small>
+<small>GAME AUDIO　/　05</small>
 <h1>Glass Harbor</h1>
+<p>Second Tide　·　16小節の主題と変奏</p>
 <p><a style="color:#7ae5cd" href="/Contact-Lab.html">材質・跳ね返り・大型機の着地を試す →</a>　音源の準備は不要です。</p>
 <button id="go">音源を準備</button><button id="stop">全停止</button>
 <output aria-live="polite">音量を下げてから開始してください</output>
 <main hidden>
-<section><h2>演奏を聴き比べる　/　v0.4</h2>
+<section><h2>曲の展開　/　v0.5</h2>
+<select id="style" aria-label="編曲"></select>
+<button id="calm">探索</button><button id="battle">戦闘</button>
+<label><input id="reply" type="checkbox" checked>対旋律</label>
+<div id="sections"></div><p id="formNote">各区間を押すと、そこから再生します。探索と戦闘は次の小節で切り替わります。</p>
+<button id="formListen">新旧の戦闘曲を比較</button>
+<button id="oldForm" disabled>v0.4　8小節×2</button><button id="newForm" disabled>v0.5　16小節</button>
+<p>比較中は再生位置を保って新旧を切り替えます。対旋律のオン・オフは通常再生用です。</p></section>
+<section><h2>旧譜の演奏を聴き比べる　/　v0.4</h2>
 <p id="instrument"></p>
 <select id="part" aria-label="演奏比較パート"><option value="battle">戦闘</option><option value="explore">探索</option><option value="signal">旋律</option><option value="bed">低音と和音</option><option value="drive">リズム</option></select>
 <button id="listen">3版を同期再生</button>
 <div id="versions"><button disabled>A　v0.3</button><button disabled>B　音色変更</button><button disabled>C　音色＋奏法</button></div>
 <label><input type="checkbox" id="landing"> 2・6小節目に大型機の着地音を重ねる</label>
-<p>編曲は下の「02」で選択。比較中は同じ再生位置で切替可能です。通常再生とWAV保存には C を使います。</p>
+<p>8小節の旧譜を同じ再生位置で切り替えます。通常再生とWAV保存には16小節の新譜を使います。</p>
 </section>
-<section><h2>01　初版と聴き比べる</h2>
+<section><h2>初版と聴き比べる</h2>
 <select id="clip" aria-label="比較する音"></select>
 <button id="pair">比較再生</button>
-<button id="A" disabled>A　初版</button><button id="B" disabled>B　現行版</button>
+<button id="A" disabled>A　初版</button><button id="B" disabled>B　v0.4</button>
 <p>SEは A → B の順で再生。曲は同じ112 BPMで A / B を切り替え。比較時のみ共通の尺でRMSを揃えます。</p></section>
-<section><h2>02　編曲とゲーム状態</h2>
-<select id="style" aria-label="編曲"></select>
-<button id="calm">探索</button><button id="battle">戦闘</button>
-<p>戦闘では次の小節から1拍かけてリズムが加わります。</p></section>
-<section><h2>03　効果音と距離</h2>
+
+<section><h2>効果音と距離</h2>
 <label>足元<select id="floor"></select></label>
 <label>環境音の位置<select id="position">
 <option value="0">中央</option><option value="-2">左 2 m</option><option value="2">右 2 m</option><option value="9">右 9 m</option></select></label>
 <div id="pads"></div><p>足音・ダッシュ・衝突・駆動・着地に定位を適用。UIは中央固定。</p></section>
-<section><h2>04　音色カタログ　/　303</h2>
+<section><h2>音色カタログ　/　303</h2>
 <select id="cat" aria-label="分類"></select><select id="item" aria-label="音色"></select>
 <button id="hear">試聴</button><button id="sample">WAV保存</button>
 <details><summary>原音の測定値とレイヤー</summary><pre id="recipe"></pre></details></section>
-<section><h2>05　現在の編曲と効果音</h2>
+<section><h2>現在の編曲と効果音</h2>
 <select id="export" aria-label="書き出し音源"></select><button id="save">WAV保存</button>
-<button id="test">36秒の負荷試験</button>
+<button id="test">2周の負荷試験</button>
 <details id="report"><summary>測定値</summary><pre id="stats"></pre></details></section>
 </main>
 <script src="/Tone.js"></script>
 <script type="module">
 import {prepare,createGame} from './game.mjs'
 import {check,wav,measure} from './check.mjs'
-import {mix,audition,performancePlayer} from './compare.mjs'
+import {tide,sections} from './composition.mjs'
+import {mix,audition,performancePlayer,repeatReference} from './compare.mjs'
 import {palette} from './palette.mjs'
 import {render} from './synth.mjs'
 import {floors,footsteps} from './foley.mjs'
@@ -63,7 +74,49 @@ const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'�
 const banks=new Map()
 let ctx,bank,game,pair,source,take=0,trio,choice=0
 const versions=[...document.querySelectorAll('#versions button')]
-const takes=new Map()
+const takes=new Map(), previous=new Map()
+async function legacy(key){
+  if(!previous.has(key)) previous.set(key,await arrange(Tone,key,undefined,'played'))
+  return previous.get(key)
+}
+let combat=false, shown=-1
+const jumps=sections.map((s,i)=>{
+  const b=document.createElement('button')
+  b.innerHTML='<span>'+(i*4+1)+' – '+(i*4+4)+'</span>'+s.label
+  b.onclick=()=>{stop();playSection(i*4)}
+  $('#sections').append(b)
+  return b
+})
+function playSection(index=0){
+  const g=current()
+  g.start(index)
+  g.response($('#reply').checked)
+  g.battle(combat)
+  status.value=combat?'戦闘を指定':'探索を指定'
+}
+$('#reply').onchange=()=>game?.response($('#reply').checked)
+setInterval(()=>{
+  const p=game?.position()??-1
+  if(shown===p) return
+  shown=p
+  const i=Math.floor(p/4)
+  jumps.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  $('#formNote').textContent=p<0?'区間を選んで再生できます。':(p+1)+' / 16　'+tide[p].name+'　·　'+sections[i].detail
+},80)
+const formButtons=[$('#oldForm'),$('#newForm')]
+function switchForm(i){
+  pair.switchTo(i)
+  formButtons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+  status.value=formButtons[i].textContent
+}
+formButtons.forEach((b,i)=>b.onclick=()=>switchForm(i))
+$('#formListen').onclick=()=>busy(async()=>{
+  const old=mix({music:await legacy($('#style').value)})
+  const next=mix(bank)
+  pair=audition(ctx,repeatReference(old,next.length),next,true)
+  formButtons.forEach(b=>b.disabled=false)
+  switchForm(0)
+})
 function describe(){
   const k=$('#style').value
   $('#instrument').textContent=styles[k].title+'　·　'+styles[k].bpm+' BPM　·　'+
@@ -83,7 +136,7 @@ $('#listen').onclick=()=>busy(async()=>{
   if(!takes.has(key)){
     const old=await arrange(Tone,key,undefined,'v03')
     const tone=await arrange(Tone,key,undefined,'tone')
-    takes.set(key,[old,tone,bank.music])
+    takes.set(key,[old,tone,await legacy(key)])
   }
   const part=$('#part').value
   const clips=takes.get(key).map(music=>Object.hasOwn(music,part)?
@@ -94,6 +147,7 @@ $('#listen').onclick=()=>busy(async()=>{
 })
 function add(key,x){files.set(key,x);$('#export').add(new Option(key,key))}
 function stop(){
+  formButtons.forEach(b=>{b.disabled=true;b.setAttribute('aria-pressed','false')})
   trio?.stop();trio=null
   versions.forEach(el=>{el.disabled=true;el.setAttribute("aria-pressed","false")})
   game?.dispose();game=null
@@ -115,6 +169,7 @@ function update(){
     const x=mix(bank,mode)
     stats[mode]=measure(x)
     add(mode,x)
+    add(mode+"-no-answer",mix(bank,mode,false))
   }
   for(const [k,b] of Object.entries(bank.music)) add(k,b.getChannelData(0))
   for(const [id,list] of Object.entries(bank.sounds))
@@ -169,7 +224,7 @@ $('#pair').onclick=()=>busy(async()=>{
   const a=await get('classic'), b=await get('harbor'), k=$('#clip').value
   const loop=!names[k]
   const sample=v=>loop?mix(v,k):(v===b && k==='step'?footsteps(ctx,$('#floor').value):v.sounds[k])[0].getChannelData(0)
-  pair=audition(ctx,sample(a),sample(b),loop)
+  pair=audition(ctx,sample(a),loop?mix({music:await legacy("harbor")},k):sample(b),loop)
   if(loop){
     for(const id of ['A','B']){
       $('#'+id).disabled=false
@@ -192,9 +247,8 @@ for(const [k,label] of Object.entries(names)){
   $('#pads').append(b)
 }
 for(const key of ['calm','battle']) $('#'+key).onclick=()=>{
-  current().start()
-  game.battle(key==='battle')
-  status.value=key==='battle'?'戦闘を指定':'探索を指定'
+  combat=key==='battle'
+  playSection()
 }
 function save(key,x){
   const a=document.createElement('a')
@@ -234,7 +288,8 @@ $('#sample').onclick=()=>save($('#item').value+'-'+(take?lastSeed+1:1),render(pa
 $('#test').onclick=async()=>{
   $('#test').disabled=true
   try {
-    const off=new OfflineAudioContext(1,44100*36,44100)
+    const frames=2*bank.music.bed.length+44100
+    const off=new OfflineAudioContext(1,frames,44100)
     const trial=createGame(off,bank)
     trial.start()
     trial.battle(true)
@@ -242,7 +297,7 @@ $('#test').onclick=async()=>{
     const x=(await off.startRendering()).getChannelData(0)
     const stats=measure(x),tail=measure(x.slice(-44100))
     const ok=accepted.join()==='true,true,true,true,true,true,false' &&
-      stats.peak<.9 && tail.rms>.0001 && wav(x).length===3175244
+      stats.peak<.9 && tail.rms>.0001 && wav(x).length===44+frames*2
     $('#stats').textContent=JSON.stringify({ok,accepted,stats,tail},null,2)+'\n'+$('#stats').textContent
     $('#report').open=true
     status.value=ok?'負荷試験合格':'負荷試験の測定値を確認してください'
