@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SE Listening Lab</title>
+<style>
+body{max-width:800px;margin:5vh auto;background:#0a151f;color:#e4f2fa;padding:0 5vw;font:16px/1.55 system-ui}
+h1{margin:.2em 0}p,small{color:#acc5d3}label{display:block;margin:.7em 0}
+button,input{font:inherit;accent-color:#7ae5cd}button{background:#1c3444;color:inherit;border:1px solid #4c6977;padding:9px 16px;border-radius:8px;margin:3px}
+button[aria-pressed=true]{background:#7ae5cd;color:#081522}output{display:block;color:#7ae5cd;margin:12px 0}
+canvas{width:100%;background:#102633;border-radius:8px}section{border-top:1px solid #325061;padding:12px 0}
+</style>
+<small>GAME AUDIO　/　LISTENING LAB</small>
+<h1>効果音を聴き比べる</h1>
+<p>短いSEとループ用BGMを選択します。ファイルは端末内で処理します。音量を下げてから開始してください。</p>
+<label>SE　<input id="se" type="file" accept="audio/*"></label>
+<label>曲　<input id="bgm" type="file" accept="audio/*">（任意）</label>
+<section>
+<label>サチュレーション　<input id="drive" type="range" min="0" max="3" step=".1" value="2.2"> <span id="d"></span></label>
+<label>高域カット　<input id="cut" type="range" min="1000" max="16000" step="100" value="4300"> <span id="c"></span> Hz</label>
+<label><input id="match" type="checkbox" checked> SEのRMSを揃える</label>
+<button id="a" aria-pressed="true">A　原音</button><button id="b" aria-pressed="false">B　合算後の加工</button>
+<p>B は選択したSE全体に tanh → ローパスを適用。効果の違いを聴くための試作値です。</p>
+</section>
+<section>
+<label><input id="music" type="checkbox"> BGMを重ねる</label>
+<label>連打間隔　<input id="gap" type="range" min="70" max="500" step="10" value="160"> <span id="ms"></span> ms</label>
+<button id="one">単音</button><button id="six">6回連打</button><button id="halt">停止</button>
+<output id="info" aria-live="polite">SEを選んでください</output>
+</section>
+<small>出力波形　直近の区間</small><canvas id="wave" width="768" height="120"></canvas>
+<small>出力スペクトル　左から 40 Hz ～ 16 kHz（対数軸）</small><canvas id="bins" width="768" height="140"></canvas>
+<script>
+'use strict'
+const el=k=>document.getElementById(k)
+let ctx,scope,processed=false,current,serial=0,drawId=0
+const decoded=new WeakMap()
+function controls(){
+  el('d').textContent=el('drive').value
+  el('c').textContent=el('cut').value
+  el('ms').textContent=el('gap').value
+}
+for(const k of ['drive','cut','gap']) el(k).oninput=controls
+controls()
+for(const k of ['a','b']) el(k).onclick=()=>{
+  processed=k==='b'
+  for(const id of ['a','b']) el(id).setAttribute('aria-pressed',String(k===id))
+  el('info').value='次の再生　'+k.toUpperCase()
+}
+async function read(file){
+  if(!file) throw Error('音声ファイルを選択してください')
+  if(!decoded.has(file)) decoded.set(file,await ctx.decodeAudioData(await file.arrayBuffer()))
+  return decoded.get(file)
+}
+// One-pole filter after saturation. Process channels separately, match with one linked gain.
+function processClip(input,on,drive,hz,match){
+  const y=ctx.createBuffer(input.numberOfChannels,input.length,input.sampleRate)
+  const alpha=1-Math.exp(-2*Math.PI*hz/input.sampleRate)
+  let dry=0,wet=0,peak=0,original=0
+  for(let ch=0;ch<input.numberOfChannels;ch++){
+    const a=input.getChannelData(ch),b=y.getChannelData(ch)
+    let state=0
+    for(let i=0;i<a.length;i++){
+      const value=drive?Math.tanh(a[i]*drive):a[i]
+      state+=alpha*(value-state)
+      b[i]=state
+      original=Math.max(original,Math.abs(a[i]))
+      dry+=a[i]*a[i];wet+=b[i]*b[i]
+      peak=Math.max(peak,Math.abs(b[i]))
+    }
+  }
+  if(!(wet>0)||!Number.isFinite(wet)) throw Error('無音または不正な波形です')
+  const ratio=match?Math.sqrt(dry/wet):1
+  return {y:on?y:input,gain:on?ratio:1,peak:on?peak:original,guard:Math.max(original,peak*ratio)}
+}
+function stop(){
+  serial++
+  if(current){
+    const {out,nodes}=current,t=ctx.currentTime
+    out.gain.cancelScheduledValues(t)
+    out.gain.setTargetAtTime(0,t,.004)
+    for(const node of nodes) node.stop(t+.028)
+    current=null
+  }
+  cancelAnimationFrame(drawId)
+  el('info').value='停止'
+}
+function graph(){
+  const time=new Float32Array(scope.fftSize),db=new Float32Array(scope.frequencyBinCount)
+  function frame(){
+    scope.getFloatTimeDomainData(time);scope.getFloatFrequencyData(db)
+    for(const id of ['wave','bins']){
+      const canvas=el(id),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height
+      g.clearRect(0,0,w,h);g.fillStyle='#7ae5cd'
+      for(let i=0;i<w;i++){
+        if(id==='wave'){
+          const sample=time[Math.floor(i*time.length/w)]
+          g.fillRect(i,h/2,1,Math.abs(sample)<.002?1:-sample*h*1.9)
+        }else{
+          const hz=40*Math.pow(400,i/w)
+          const j=Math.min(db.length-1,Math.round(hz*scope.fftSize/ctx.sampleRate))
+          g.fillRect(i,h,1,-h*Math.max(0,Math.min(1,(db[j]+100)/100)))
+        }
+      }
+    }
+    drawId=requestAnimationFrame(frame)
+  }
+  frame()
+}
+async function play(count){
+  stop()
+  const token=serial,on=processed,withMusic=el('music').checked
+  const gap=Number(el('gap').value)/1000
+  const opts=[on,Number(el('drive').value),Number(el('cut').value),el('match').checked]
+  try{
+    if(!ctx){
+      ctx=new AudioContext()
+      scope=ctx.createAnalyser();scope.fftSize=4096;scope.connect(ctx.destination)
+    }
+    await ctx.resume()
+    const se=await read(el('se').files[0])
+    if(se.duration>12) throw Error('SEは12秒以内の音を選んでください')
+    const bgm=withMusic?await read(el('bgm').files[0]):null
+    if(token!==serial) return
+    const {y,gain,peak,guard}=processClip(se,...opts)
+    const out=ctx.createGain(),nodes=[]
+    out.connect(scope)
+    current={out,nodes}
+    const begin=ctx.currentTime+.04, first=begin+(bgm ? .48 : 0)
+    const finish=first+gap*(count-1)+se.duration+.14
+    const scale=.68/Math.max(1,Math.min(count,Math.ceil(se.duration/gap))*guard+.2)
+    out.gain.value=scale
+    out.gain.setValueAtTime(scale,finish-.09)
+    out.gain.linearRampToValueAtTime(0,finish)
+    let remaining=count+(bgm?1:0)
+    function cue(buffer,t,level,loop=false){
+      const s=ctx.createBufferSource(),g=ctx.createGain()
+      s.buffer=buffer;s.loop=loop;g.gain.value=level
+      s.connect(g);g.connect(out);nodes.push(s)
+      s.onended=()=>{
+        s.disconnect();g.disconnect()
+        if(--remaining===0){
+          out.disconnect()
+          if(token===serial){current=null;cancelAnimationFrame(drawId)}
+        }
+      }
+      s.start(t);if(loop)s.stop(finish)
+    }
+    if(bgm)cue(bgm,begin,.2,true)
+    for(let i=0;i<count;i++)cue(y,first+i*gap,gain)
+    el('info').value=(on?'B':'A')+'　'+count+'回　SEピーク '+(peak*gain).toFixed(3)+'　出力ゲイン '+scale.toFixed(3)
+    graph()
+  }catch(e){if(token===serial){stop();el('info').value=e.message}}
+}
+el('one').onclick=()=>play(1)
+el('six').onclick=()=>play(6)
+el('halt').onclick=stop
+</script></html>

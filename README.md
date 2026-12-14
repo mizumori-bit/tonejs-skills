@@ -4,6 +4,12 @@ Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェ�
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
 
+## SE の制作と比較試聴
+
+[制作シートと長時間動作のチェック](skills/tonejs-game-audio/references/production.md) ・ [Listening Lab 単体HTML](skills/tonejs-game-audio/assets/Listening-Lab.html)
+
+HTMLをダウンロードして開き、SEと任意のBGMを選択します。単音・6回連打・曲との同時再生を試し、原音と飽和＋ローパスの加工音を比較できます。音源は端末内で処理します。試聴専用で、既存の曲やゲームの再生設定は変更しません。
+
 ## v0.5.0　Glass Harbor / Second Tide
 
 |試聴用WAV|聴きどころ|

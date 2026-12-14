@@ -91,3 +91,11 @@
 [Codex Game Music Skill](https://github.com/sora16bit/codex-game-music-skill) の場面別の動機・演奏設計、[music-skill](https://github.com/owoevan-dev/music-skill) の編集可能な音符・区間・ステムという考え方を再確認した。音符やコードは転載していない。Glass Harbor の旧主題から16小節を新たに構成し、編曲ごとに同じ音符を異なる音色で鳴らす。対旋律を独立させ、同じ再生位置のまま有無を切り替えられる。
 
 曲の新旧比較では旧曲を2回反復し、テンポが同じでも丸めで生じ得る1サンプルの長さの差を吸収する。譜面の検証は音域、開始、長さ、強さ、同一声部内の重複などが対象。音楽性の自動判定ではない。
+
+## v0.5.0 後の制作メモ　Gemini Neon / DyadInTheFog
+
+ユーザー提供のインタビューと [DITF sound.js](https://github.com/mizumori-bit/DyadInTheFog/blob/main/public/sound.js)・[songplayer.js](https://github.com/mizumori-bit/DyadInTheFog/blob/main/public/songplayer.js) を照合した。確認時の blob は順に f4e24a1978e7cb6e70d9d4168c1434133974aca2、84b1ed67fa12971aab260d51c3294ccb7d58093f。DITFの実装コードは転載していない。
+
+- 着地音の MetalSynth は発音の処理時間についての記録。楽曲側のコメントは保持メモリについての記録。測定対象が違うため、シンセの一律禁止には使わない。現環境では再測定していない。
+- 固定版の [Reverb.ts](https://github.com/Tonejs/Tone.js/blob/15.1.22/Tone/effect/Reverb.ts) と [Offline.ts](https://github.com/Tonejs/Tone.js/blob/15.1.22/Tone/core/context/Offline.ts) を確認。既定コンテキスト切替の注意は後者に適用する。
+- 現行の合成済みバッファ、差分順送り、6声制限、同期再生を維持。v0.6の比較順は、残響の返りの帯域制限、直接音と残響の分離、世界音EQ、必要時のダッキング、最後に出力の保護。各段階で同じ場面を比較し、プリセット値を全曲へ自動適用しない。
