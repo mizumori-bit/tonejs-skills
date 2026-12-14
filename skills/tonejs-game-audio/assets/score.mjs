@@ -50,11 +50,11 @@ export function effect(T, id, variant=0) {
 }
 
 // 8 bars • Dm9 / Bbmaj7 / Fadd9 / C / Dm9 / Gm9 / Bbmaj7 / Asus4 → A
-const harmony = [
+export const harmony = [
   [38,53,60,64,69], [34,53,57,62,65], [41,53,57,60,67], [36,52,55,60,64],
   [38,53,60,64,69], [31,53,58,62,69], [34,53,57,62,65], [33,52,57,62,64]
 ]
-const motif = [
+export const motif = [
   [76,74,69,72], [null,69,65,64], [67,69,72,76], [74,null,67,null],
   [76,74,69,77], [null,74,70,69], [65,69,72,74], [76,null,73,null]
 ]

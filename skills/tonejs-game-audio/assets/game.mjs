@@ -1,3 +1,6 @@
+import {pointSource} from './space.mjs'
+import {foley} from './foley.mjs'
+import {arrange,styles} from './arrange.mjs'
 import {cues,effect,stem,stems} from './score.mjs'
 
 // Prepare once, serially, during loading. Tone.Offline temporarily swaps the default context.
@@ -10,7 +13,12 @@ function ceiling(buffer,limit) {
   return buffer
 }
 
-export async function prepare(T,bpm=112) {
+export async function prepare(T,bpm,style='harbor',floor='step-stone') {
+  if (style!=='classic') {
+    const music=await arrange(T,style,bpm??styles[style]?.bpm)
+    return {music,sounds:foley(T.getContext(),floor)}
+  }
+  bpm??=112
   const music = {}, sounds = {}
   for (const id of stems) music[id] = ceiling((await stem(T,id,bpm)).get(),.24)
   for (const id of Object.keys(cues)) {
@@ -34,12 +42,13 @@ export function createGame(ctx, bank, output=ctx.destination) {
   const active=new Set(), loops=[], last=new Map(), next=new Map()
   const bar=bank.music.bed.duration/8
   let epoch, pending, from=false, closed=false, target=false
-  function play(buffer,out,time,loop=false) {
+  function play(buffer,out,time,loop=false,position) {
     const s=ctx.createBufferSource()
     s.buffer=buffer
     s.loop=loop
-    s.connect(out)
-    s.onended=()=>{active.delete(s);s.disconnect()}
+    const p=position?pointSource(ctx,out,position):null
+    s.connect(p??out)
+    s.onended=()=>{active.delete(s);s.disconnect();p?.disconnect()}
     s.start(time)
     return s
   }
@@ -62,12 +71,12 @@ export function createGame(ctx, bank, output=ctx.destination) {
     drive.gain.linearRampToValueAtTime(target?1:0,edge+bar/4)
     return edge
   }
-  function se(id) {
+  function se(id,position) {
     const list=bank.sounds[id], now=ctx.currentTime
     if (closed || !Array.isArray(list) || active.size>=6 ||
-        now-(last.get(id)??-Infinity)<cues[id][0]) return false
+        now-(last.get(id)??-Infinity)<(cues[id]?.[0]??.19)) return false
     const i=next.get(id)??0
-    active.add(play(list[i],fx,now))
+    active.add(play(list[i],fx,now,false,position))
     next.set(id,(i+1)%list.length)
     last.set(id,now)
     return true

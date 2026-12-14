@@ -8,60 +8,188 @@ small,output{color:#7ae5cd}small{letter-spacing:.18em}section{border-top:1px sol
 button,select{background:#193241;color:inherit;border:1px solid #385262;padding:12px 17px;border-radius:8px;font:inherit;cursor:pointer;margin:3px}
 button:hover,button:focus-visible{border-color:#7ae5cd}button:disabled{opacity:.5}#go{background:#7ae5cd;color:#102430;font-weight:bold}
 #pads{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}h2{font-size:18px}pre{overflow:auto}p{color:#a1bac9}
+[aria-pressed=true]{color:#081522;background:#7ae5cd}button:focus-visible{outline:2px solid white}
+label{display:inline-block;color:#a1bac9;margin-right:10px}select{max-width:95%}
+output{display:block;margin:12px 0}body{margin:4vh auto}h1{font-size:46px}p{margin:8px 0}
 </style>
-<small>GAME AUDIO &nbsp; / &nbsp; 01</small>
+<small>GAME AUDIO　/　02</small>
 <h1>Glass Harbor</h1>
-<p>D minor　·　112 BPM　·　8 bars　·　44.1 kHz</p>
-<button id="go">音源を準備</button> <output id="status" aria-live="polite">音量を下げてから開始してください</output>
+<p>まずは「衝突」と「足音」を比較。曲は再生位置を保ったまま切り替えられます。</p>
+<button id="go">音源を準備</button><button id="stop">全停止</button>
+<output aria-live="polite">音量を下げてから開始してください</output>
 <main hidden>
-<section><h2>01　シーン</h2>
-<button id="calm">探索</button><button id="battle">戦闘</button><button id="stop">全停止</button>
+<section><h2>01　前版と聴き比べる</h2>
+<select id="clip" aria-label="比較する音"></select>
+<button id="pair">比較再生</button>
+<button id="A" disabled>A　前版</button><button id="B" disabled>B　新版</button>
+<p>SEは A → B の順で再生。曲は同じ112 BPMで A / B を切り替え。比較時のみ共通の尺でRMSを揃えます。</p></section>
+<section><h2>02　編曲とゲーム状態</h2>
+<select id="style" aria-label="編曲"></select>
+<button id="calm">探索</button><button id="battle">戦闘</button>
 <p>戦闘では次の小節から1拍かけてリズムが加わります。</p></section>
-<section><h2>02　効果音</h2><div id="pads"></div></section>
-<section><h2>03　WAV 書き出し</h2><select aria-label="音源"></select><button id="save">保存</button>
-<button id="test">36秒の負荷試験</button><details><summary>測定値とループ検査</summary><pre></pre></details></section></main>
+<section><h2>03　効果音と距離</h2>
+<label>足元<select id="floor"></select></label>
+<label>環境音の位置<select id="position">
+<option value="0">中央</option><option value="-2">左 2 m</option><option value="2">右 2 m</option><option value="9">右 9 m</option></select></label>
+<div id="pads"></div><p>足音・ダッシュ・衝突・駆動に定位を適用。UIは中央固定。</p></section>
+<section><h2>04　音色カタログ　/　303</h2>
+<select id="cat" aria-label="分類"></select><select id="item" aria-label="音色"></select>
+<button id="hear">試聴</button><button id="sample">WAV保存</button>
+<details><summary>原音の測定値とレイヤー</summary><pre id="recipe"></pre></details></section>
+<section><h2>05　現在の編曲と効果音</h2>
+<select id="export" aria-label="書き出し音源"></select><button id="save">WAV保存</button>
+<button id="test">36秒の負荷試験</button>
+<details id="report"><summary>測定値</summary><pre id="stats"></pre></details></section>
+</main>
 <script src="/Tone.js"></script>
 <script type="module">
 import {prepare,createGame} from './game.mjs'
 import {check,wav,measure} from './check.mjs'
+import {mix,audition} from './compare.mjs'
+import {palette} from './palette.mjs'
+import {render} from './synth.mjs'
+import {floors,footsteps} from './foley.mjs'
+import {styles} from './arrange.mjs'
 const $=s=>document.querySelector(s), status=$('output'), files=new Map()
-let bank,game,ctx
-function add(name,x){files.set(name,x);$('select').add(new Option(name,name))}
-$('#go').onclick=async()=>{
+const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得',piston:'駆動'}
+const banks=new Map()
+let ctx,bank,game,pair,source,take=0
+function add(key,x){files.set(key,x);$('#export').add(new Option(key,key))}
+function stop(){
+  game?.dispose();game=null
+  pair?.stop();pair=null
+  source?.stop();source=null
+  for(const k of ['A','B']){
+    $('#'+k).disabled=true
+    $('#'+k).setAttribute('aria-pressed','false')
+  }
+  status.value='停止'
+}
+$('#stop').onclick=stop
+function update(){
+  files.clear()
+  $('#export').replaceChildren()
+  const stats=check(bank)
+  for(const mode of ['explore','battle']){
+    const x=mix(bank,mode)
+    stats[mode]=measure(x)
+    add(mode,x)
+  }
+  for(const [k,b] of Object.entries(bank.music)) add(k,b.getChannelData(0))
+  for(const [id,list] of Object.entries(bank.sounds))
+    list.forEach((buf,i)=>add(id+'-'+(i+1),buf.getChannelData(0)))
+  $('#stats').textContent=JSON.stringify(stats,null,2)
+}
+async function busy(fn){
+  stop()
+  $('main').inert=true
+  $('#stop').disabled=true
+  status.value='音源を合成中…'
+  try{await fn()}catch(e){status.value='失敗　'+e.message;console.error(e)}
+  finally{$('main').inert=false;$('#stop').disabled=false}
+}
+async function get(key){
+  if(!banks.has(key)) banks.set(key,await prepare(Tone,undefined,key))
+  return banks.get(key)
+}
+$('#go').onclick=()=>busy(async()=>{
   $('#go').disabled=true
-  try{
-    await Tone.start()
-    ctx=Tone.getContext().rawContext
-    status.value='合成中…'
-    bank=await prepare(Tone)
-    const stats=check(bank)
-    const names={focus:'選択',accept:'決定',back:'戻る',deny:'不可',step:'足音',dash:'ダッシュ',impact:'衝突',reward:'獲得'}
-    for(const [id,list] of Object.entries(bank.sounds)){
-      const b=document.createElement('button')
-      b.textContent=names[id]
-      b.onclick=()=>{game??=createGame(ctx,bank);game.se(id)}
-      $('#pads').append(b)
-      list.forEach((buf,i)=>add(id+'-'+(i+1),buf.getChannelData(0)))
+  await Tone.start()
+  ctx=Tone.getContext().rawContext
+  bank=await get('harbor')
+  update()
+  $('#go').hidden=true
+  $('main').hidden=false
+  status.value='準備完了'
+}).finally(()=>{$('#go').disabled=false})
+for(const [k,c] of Object.entries(styles)) $('#style').add(new Option(c.title+' / '+c.bpm+' BPM',k))
+for(const k of floors) $('#floor').add(new Option(k,k))
+$('#floor').value='step-stone'
+$('#style').onchange=()=>busy(async()=>{
+  bank=await get($('#style').value)
+  bank.sounds.step=footsteps(ctx,$('#floor').value)
+  update()
+  status.value='編曲を変更しました。探索または戦闘で再生します'
+})
+$('#floor').onchange=()=>{
+  if(pair) stop()
+  bank.sounds.step=footsteps(ctx,$('#floor').value)
+  update()
+}
+for(const k of ['impact','step','dash','accept','focus','deny','back','reward','explore','battle'])
+  $('#clip').add(new Option(names[k]??(k==='explore'?'探索BGM':'戦闘BGM'),k))
+function selectAB(k){
+  pair.switchTo(k==='A'?0:1)
+  for(const id of ['A','B']) $('#'+id).setAttribute('aria-pressed',String(id===k))
+  status.value='比較中　'+k
+}
+$('#clip').onchange=stop
+$('#pair').onclick=()=>busy(async()=>{
+  const a=await get('classic'), b=await get('harbor'), k=$('#clip').value
+  const loop=!names[k]
+  const sample=v=>loop?mix(v,k):(v===b && k==='step'?footsteps(ctx,$('#floor').value):v.sounds[k])[0].getChannelData(0)
+  pair=audition(ctx,sample(a),sample(b),loop)
+  if(loop){
+    for(const id of ['A','B']){
+      $('#'+id).disabled=false
+      $('#'+id).onclick=()=>selectAB(id)
     }
-    for(const [k,b] of Object.entries(bank.music)) add(k,b.getChannelData(0))
-    for(const mode of ['explore','battle']){
-      const mix=files.get('bed').map((v,i)=>.48*.78*(v+files.get('signal')[i]+(mode==='battle'?files.get('drive')[i]:0)))
-      stats[mode]=measure(mix)
-      add(mode,mix)
-    }
-    $('pre').textContent=JSON.stringify(stats,null,2)
-    $('#go').hidden=true
-    $('main').hidden=false
-    status.value='準備完了'
-  }catch(e){status.value='準備失敗　'+e.message;console.error(e)}
+    selectAB('A')
+  }else status.value=names[k]+'　A → B'
+})
+function current(){
+  if(pair||source) stop()
+  return game??=createGame(ctx,bank)
+}
+for(const [k,label] of Object.entries(names)){
+  const b=document.createElement('button')
+  b.textContent=label
+  b.onclick=()=>{
+    const x=Number($('#position').value)
+    current().se(k,x&&['step','dash','impact','piston'].includes(k)?{x,y:0,z:-1}:undefined)
+  }
+  $('#pads').append(b)
 }
 for(const key of ['calm','battle']) $('#'+key).onclick=()=>{
-  game??=createGame(ctx,bank)
-  game.start()
+  current().start()
   game.battle(key==='battle')
   status.value=key==='battle'?'戦闘を指定':'探索を指定'
 }
-$('#stop').onclick=()=>{game?.dispose();game=null;status.value='停止'}
+function save(key,x){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([wav(x)],{type:'audio/wav'}))
+  a.download=key+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('#save').onclick=()=>save($('#style').value+'-'+$('#export').value,files.get($('#export').value))
+for(const k of new Set(Object.values(palette).map(v=>v[0]))) $('#cat').add(new Option(k,k))
+function recipe(){
+  const [category,seconds,centroidHz,lufsMax,truePeak,definition]=palette[$('#item').value]
+  $('#recipe').textContent=JSON.stringify({category,seconds,centroidHz,lufsMax,truePeak,definition},null,2)
+  take=0
+}
+$('#item').onchange=recipe
+$('#cat').onchange=()=>{
+  $('#item').replaceChildren()
+  for(const [id,d] of Object.entries(palette)) if(d[0]===$('#cat').value) $('#item').add(new Option(id,id))
+  recipe()
+}
+$('#cat').onchange()
+let lastSeed=0
+$('#hear').onclick=()=>{
+  stop()
+  lastSeed=take++%4
+  const x=render(palette[$('#item').value][5],{seed:lastSeed})
+  source=ctx.createBufferSource()
+  source.buffer=ctx.createBuffer(1,x.length,44100)
+  source.buffer.getChannelData(0).set(x)
+  const g=ctx.createGain()
+  g.gain.value=.22
+  source.connect(g);g.connect(ctx.destination)
+  source.onended=()=>g.disconnect()
+  source.start()
+  status.value=$('#item').value+' / '+(lastSeed+1)
+}
+$('#sample').onclick=()=>save($('#item').value+'-'+(take?lastSeed+1:1),render(palette[$('#item').value][5],{seed:take?lastSeed:0}))
 $('#test').onclick=async()=>{
   $('#test').disabled=true
   try {
@@ -74,15 +202,10 @@ $('#test').onclick=async()=>{
     const stats=measure(x),tail=measure(x.slice(-44100))
     const ok=accepted.join()==='true,true,true,true,true,true,false' &&
       stats.peak<.9 && tail.rms>.0001 && wav(x).length===3175244
-    $('pre').textContent=JSON.stringify({ok,accepted,stats,tail},null,2)+'\n'+$('pre').textContent
-    $('details').open=true
+    $('#stats').textContent=JSON.stringify({ok,accepted,stats,tail},null,2)+'\n'+$('#stats').textContent
+    $('#report').open=true
     status.value=ok?'負荷試験合格':'負荷試験の測定値を確認してください'
   } catch(e){status.value=e.message}
   finally {$('#test').disabled=false}
-}
-$('#save').onclick=()=>{
-  const key=$('select').value, a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob([wav(files.get(key))],{type:'audio/wav'}))
-  a.download=key+'.wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
 </script></html>
