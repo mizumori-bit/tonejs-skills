@@ -11,59 +11,59 @@ const TAU = Math.PI * 2
 
 export const residualPresets = Object.freeze({
   stone_grit: {
-    durationSec: .48, density: .28, fractal: .45, drift: .25, nonlin: .22,
-    modRates: [1.8, 13.5, 64],
+    durationSec: .48, density: .34, fractal: .58, drift: .22, nonlin: .18,
+    modRates: [1.8, 12.5, 52],
     bands: [
-      { hz: 220,  toHz: 110,  q: 1.1, gain: .42, decay: .16, attack: .004 },
-      { hz: 1150, toHz: 620,  q: 1.5, gain: .65, decay: .12, attack: .002 },
-      { hz: 3600, toHz: 1900, q: 1.9, gain: .82, decay: .075, attack: .001 },
-      { hz: 8400, toHz: 4800, q: 1.4, gain: .50, decay: .042, attack: .001 }
+      { hz: 190,  toHz: 95,   q: .75, gain: .52, decay: .15, attack: .005 },
+      { hz: 780,  toHz: 390,  q: .85, gain: .64, decay: .10, attack: .003 },
+      { hz: 2100, toHz: 980,  q: .95, gain: .48, decay: .055, attack: .002 },
+      { hz: 4600, toHz: 2100, q: .85, gain: .24, decay: .028, attack: .001 }
     ],
-    microRate: 46, microDecay: .011, microBright: .72
+    microRate: 36, microDecay: .0045, microBright: .32
   },
   metallic_shimmer: {
-    durationSec: .62, density: .52, fractal: .22, drift: .42, nonlin: .34,
-    modRates: [2.4, 17.2, 92],
+    durationSec: .58, density: .58, fractal: .34, drift: .30, nonlin: .20,
+    modRates: [2.2, 15.0, 74],
     bands: [
-      { hz: 310,  toHz: 240,  q: 2.2, gain: .22, decay: .19, attack: .003 },
-      { hz: 1850, toHz: 1500, q: 3.1, gain: .48, decay: .24, attack: .002 },
-      { hz: 4900, toHz: 4100, q: 3.6, gain: .76, decay: .21, attack: .001 },
-      { hz: 9800, toHz: 7600, q: 2.6, gain: .64, decay: .14, attack: .001 }
+      { hz: 280,  toHz: 210,  q: .90, gain: .26, decay: .16, attack: .004 },
+      { hz: 1450, toHz: 1120, q: 1.15, gain: .46, decay: .18, attack: .003 },
+      { hz: 3600, toHz: 2600, q: 1.25, gain: .54, decay: .14, attack: .002 },
+      { hz: 7200, toHz: 4800, q: 1.05, gain: .36, decay: .085, attack: .001 }
     ],
-    microRate: 24, microDecay: .018, microBright: .88
+    microRate: 16, microDecay: .0055, microBright: .55
   },
   wood_creak: {
-    durationSec: .54, density: .36, fractal: .68, drift: .55, nonlin: .46,
-    modRates: [1.4, 9.8, 48],
+    durationSec: .52, density: .42, fractal: .74, drift: .44, nonlin: .32,
+    modRates: [1.4, 9.2, 42],
     bands: [
-      { hz: 190,  toHz: 145,  q: 1.8, gain: .68, decay: .22, attack: .006 },
-      { hz: 760,  toHz: 520,  q: 2.4, gain: .74, decay: .17, attack: .004 },
-      { hz: 2100, toHz: 1350, q: 2.1, gain: .46, decay: .09, attack: .002 },
-      { hz: 5400, toHz: 3200, q: 1.3, gain: .22, decay: .045, attack: .002 }
+      { hz: 165,  toHz: 115,  q: .85, gain: .72, decay: .20, attack: .006 },
+      { hz: 560,  toHz: 360,  q: 1.05, gain: .64, decay: .14, attack: .004 },
+      { hz: 1450, toHz: 820,  q: .95, gain: .34, decay: .072, attack: .003 },
+      { hz: 3200, toHz: 1600, q: .80, gain: .14, decay: .035, attack: .002 }
     ],
-    microRate: 34, microDecay: .014, microBright: .38
+    microRate: 24, microDecay: .006, microBright: .22
   },
   air_turbulence: {
-    durationSec: .85, density: .86, fractal: .78, drift: .32, nonlin: .15,
-    modRates: [.9, 6.2, 31],
+    durationSec: .78, density: .92, fractal: .86, drift: .28, nonlin: .10,
+    modRates: [.85, 5.4, 24],
     bands: [
-      { hz: 160,  toHz: 95,   q: .9,  gain: .55, decay: .45, attack: .035 },
-      { hz: 680,  toHz: 390,  q: 1.1, gain: .72, decay: .38, attack: .025 },
-      { hz: 2400, toHz: 1200, q: 1.2, gain: .64, decay: .28, attack: .018 },
-      { hz: 6800, toHz: 3600, q: 1.0, gain: .40, decay: .18, attack: .012 }
+      { hz: 120,  toHz: 75,   q: .70, gain: .64, decay: .38, attack: .055 },
+      { hz: 380,  toHz: 210,  q: .75, gain: .58, decay: .30, attack: .045 },
+      { hz: 1100, toHz: 520,  q: .75, gain: .34, decay: .20, attack: .035 },
+      { hz: 2600, toHz: 1100, q: .70, gain: .14, decay: .12, attack: .028 }
     ],
-    microRate: 12, microDecay: .022, microBright: .55
+    microRate: 0, microDecay: .008, microBright: .20
   },
   debris_settle: {
-    durationSec: .78, density: .14, fractal: .38, drift: .30, nonlin: .28,
-    modRates: [1.1, 8.4, 54],
+    durationSec: .78, density: .22, fractal: .52, drift: .24, nonlin: .20,
+    modRates: [1.1, 8.0, 46],
     bands: [
-      { hz: 240,  toHz: 140,  q: 1.2, gain: .35, decay: .22, attack: .008 },
-      { hz: 1400, toHz: 850,  q: 1.8, gain: .58, decay: .18, attack: .005 },
-      { hz: 4200, toHz: 2300, q: 2.0, gain: .75, decay: .14, attack: .003 },
-      { hz: 9200, toHz: 5400, q: 1.5, gain: .48, decay: .09, attack: .002 }
+      { hz: 210,  toHz: 115,  q: .80, gain: .44, decay: .20, attack: .008 },
+      { hz: 980,  toHz: 520,  q: .95, gain: .56, decay: .15, attack: .005 },
+      { hz: 2600, toHz: 1300, q: 1.00, gain: .46, decay: .10, attack: .003 },
+      { hz: 5400, toHz: 2500, q: .85, gain: .22, decay: .06, attack: .002 }
     ],
-    microRate: 58, microDecay: .016, microBright: .78
+    microRate: 48, microDecay: .0055, microBright: .38
   }
 })
 
@@ -146,38 +146,44 @@ function renderChannel(o, seedOffset) {
     out[i] = (sum - dc) * mod * denseWeight * (1 - u * .12)
   }
 
-  // 2. Sparse Poisson-distributed stochastic micro-events (grit, settling particles, micro-chatter).
+  // 2. Sparse Poisson-distributed stochastic micro-events (damped non-tonal broadband grains,
+  //    avoiding pure sine pings that sound like shattering glass or crystal chimes).
   if (o.microRate > 0 && sparseWeight > .02) {
-    const maxEvents = Math.min(140, Math.ceil(o.microRate * o.durationSec * 2.2))
-    let tCursor = .002 + rand() * .01
+    const maxEvents = Math.min(110, Math.ceil(o.microRate * o.durationSec * 2.0))
+    let tCursor = .006 + rand() * .014
     for (let e = 0; e < maxEvents && tCursor < o.durationSec - .01; e++) {
-      // Exponential inter-arrival time (Poisson process), slowing naturally as energy decays.
       const progress = tCursor / o.durationSec
-      const localRate = Math.max(2, o.microRate * (1.25 - .85 * progress))
+      const localRate = Math.max(2, o.microRate * (1.2 - .85 * progress))
       const dt = -Math.log(Math.max(1e-4, rand())) / localRate
       tCursor += dt
       if (tCursor >= o.durationSec - .005) break
 
       const start = Math.round(tCursor * SR)
-      const decay = o.microDecay * (.45 + 1.15 * rand())
-      const len = Math.min(frames - start, Math.max(16, Math.ceil(decay * 5 * SR)))
-      const amp = sparseWeight * (.16 + .48 * rand()) * Math.exp(-progress * 1.9)
-      const grainHz = (650 + 6800 * o.microBright) * (.55 + .95 * rand())
-      const wInc = TAU * grainHz / SR
-      let ph = rand() * TAU, lp = 0
-      const cut = pole(Math.min(14000, grainHz * 1.6))
+      const decay = o.microDecay * (.5 + 1.0 * rand())
+      const len = Math.min(frames - start, Math.max(14, Math.ceil(decay * 5 * SR)))
+      const amp = sparseWeight * (.12 + .34 * rand()) * Math.exp(-progress * 2.1)
+      // Band-limited earthy/surface grain (no sinusoidal crystal ringing).
+      const centerHz = (340 + 2900 * o.microBright) * (.6 + .8 * rand())
+      const lpCut = pole(Math.min(7200, centerHz * 1.45))
+      const hpCut = pole(Math.max(120, centerHz * .38))
+      let lp = 0, hp = 0
 
       for (let j = 0; j < len; j++) {
         const tj = j / SR
-        ph += wInc * (1 - .12 * o.drift * (tj / Math.max(.005, decay)))
-        lp += cut * ((rand() * 2 - 1) - lp)
-        const env = Math.min(1, j / 8) * Math.exp(-tj / decay)
-        out[start + j] += amp * env * (.42 * Math.sin(ph) + .68 * lp)
+        const w = rand() * 2 - 1
+        lp += lpCut * (w - lp)
+        hp += hpCut * (lp - hp)
+        const grain = lp - hp
+        const env = Math.min(1, j / 6) * Math.exp(-tj / decay)
+        out[start + j] += amp * env * grain
       }
     }
   }
 
+  // Keep residual naturally calibrated as organic surface texture supporting the modal body.
+  const textureScale = .38
   const fadeOut = Math.min(Math.round(SR * .012), Math.floor(frames / 4))
+  for (let i = 0; i < frames; i++) out[i] *= textureScale
   for (let i = 0; i < fadeOut; i++) out[frames - 1 - i] *= i / fadeOut
   out[0] = 0
   out[frames - 1] = 0
@@ -231,7 +237,7 @@ export function residualLayer({ stereo, params = {}, recipe }) {
     stereoWidth: .65,
     ...params
   })
-  const gain = params.gain ?? .55
+  const gain = params.gain ?? .45
   const start = Math.max(0, Math.round((params.at ?? 0) * SR))
   if (Array.isArray(res)) {
     const end = Math.min(stereo[0].length - start, res[0].length)

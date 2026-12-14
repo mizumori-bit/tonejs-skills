@@ -1,8 +1,14 @@
-# tonejs-skills　v0.11.0
+# tonejs-skills　v0.11.1
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.11.1　聴感フィードバック反映（残差のガラス響き除去・過渡音の硬さ依存調整）
+
+実機試聴で確認された 2 つの違和感を修正しました。
+- [residual.mjs](skills/tonejs-game-audio/assets/residual.mjs)：疎なマイクロイベントの正弦波成分（3〜8 kHz のガラス／クリスタル割れに聴こえる響き）を廃止し、非周期の帯域制限ノイズ粒へ刷新。4帯域の Q 値と基準レベルも共振を邪魔しない自然な表面質感へ調整。
+- [transient.mjs](skills/tonejs-game-audio/assets/transient.mjs)：高域クラック量を `hardness^3` で厳密制御し、木材や重い扉などで銃声のような広帯域スナップが混ざる現象を解消。
 
 ## v0.11.0　過渡音・非周期残差・2体結合モーダル合成
 

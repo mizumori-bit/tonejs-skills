@@ -61,9 +61,16 @@ export function synthesizeTransient(options = {}) {
   const lpLow = pole(lowHz)
 
   // Band-specific decay times: high frequencies collapse far faster than local body thud.
-  const tauHigh = (.00085 + .0028 * (1 - h)) * scale
-  const tauMid = (.0032 + .0075 * (1 - h * .6)) * scale
-  const tauLow = (.0085 + .014 * scale)
+  const tauHigh = (.00045 + .0014 * (1 - h)) * Math.sqrt(scale)
+  const tauMid = (.0018 + .0045 * (1 - h * .6)) * scale
+  const tauLow = (.009 + .016 * scale)
+
+  // High-frequency crack scales steeply with hardness^3 so soft/wood impacts stay weighty, not gunshot-like.
+  const wHigh = .42 * (h ** 3)
+  const wMid = .36 * (h ** 1.8) + .06
+  const wLow = .48
+  const wAccel = .42
+  const wPulse = .34 * (1 - .3 * h)
 
   for (const hit of hits) {
     const start = Math.round(hit.at * SR)
@@ -74,11 +81,9 @@ export function synthesizeTransient(options = {}) {
 
     for (let i = start; i < frames; i++) {
       const t = (i - start) / SR
-      // Asymmetric contact-pressure envelope: rapid rise, slower elastic unloading.
       const x = t / Math.max(1e-5, w)
       const pulse = x < 14 ? (x ** pRise) * Math.exp(pRise * (1 - x)) : 0
 
-      // Local deformation broadband noise split into three rapidly decaying bands.
       const n = rand() * 2 - 1
       sTop += lpTop * (n - sTop); hTop += hpTop * (sTop - hTop)
       const bandHigh = sTop - hTop
@@ -88,23 +93,22 @@ export function synthesizeTransient(options = {}) {
 
       sLow += lpLow * (n - sLow)
 
-      // Acceleration-noise local compression dipole (pitched downward over contact duration).
-      const instHz = lowHz * (1 + 1.85 * Math.exp(-t / Math.max(.0012, w * 2.2)))
+      const instHz = lowHz * (1 + 1.45 * Math.exp(-t / Math.max(.0015, w * 2.4)))
       ph += TAU * instHz / SR
-      const accel = Math.sin(ph) * Math.exp(-t / tauLow) * (.45 + .55 * (1 - h))
+      const accel = Math.sin(ph) * Math.exp(-t / tauLow) * (.55 + .45 * (1 - h))
 
       const envHigh = Math.min(1, t / Math.max(1e-4, w * .35)) * Math.exp(-t / tauHigh)
       const envMid = Math.min(1, t / Math.max(2e-4, w * .65)) * Math.exp(-t / tauMid)
       const envLow = Math.min(1, t / Math.max(3e-4, w)) * Math.exp(-t / tauLow)
 
       const sample = hit.gain * (
-        (.52 * h + .25) * bandHigh * envHigh +
-        .58 * bandMid * envMid +
-        .42 * sLow * envLow +
-        .36 * accel +
-        .28 * pulse * (1 - .35 * h)
+        wHigh * bandHigh * envHigh +
+        wMid * bandMid * envMid +
+        wLow * sLow * envLow +
+        wAccel * accel +
+        wPulse * pulse
       )
-      out[i] += sample * (v ** .82)
+      out[i] += sample * (v ** .82) * .48
     }
   }
 
@@ -122,7 +126,7 @@ export function transientLayer({ stereo, params = {}, recipe }) {
     seed: recipe?.seed ?? transientDefaults.seed,
     ...params
   })
-  const gain = params.gain ?? 1
+  const gain = params.gain ?? .55
   const pan = Math.max(-1, Math.min(1, params.pan ?? 0))
   const angle = (pan + 1) * Math.PI * .25
   const gL = Math.cos(angle) * gain, gR = Math.sin(angle) * gain
