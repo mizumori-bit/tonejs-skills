@@ -7,7 +7,7 @@ description: "Tone.js でブラウザゲームの効果音・UI音・BGMを設�
 
 **標準は文章だけで制作する。** 参照音の提出や分析を前提にせず、用途・材質・擬音から初稿を作る。短い金具や鍵の音は assets/metal.mjs と [接触音の調整](references/sfx.md) を使う。参照素材が提供され、その特徴を取り込みたい場合だけ [任意の参照音解析](references/reference.md) を使う。素材を読めない場合も、分かる範囲で仮定を置き、試作を続ける。
 
-**材質や動作が主役なら** [材質別の音作り](references/materials.md) から始める。「木箱を叩く」「コインが落ちる」「石を引きずる」なら assets/materials.mjs を使い、同じ動作で近い材質を2つ比較する。assets/Material-Lab.html で数値を決め、設定JSONと合成コードを残す。機体の着地や複数の機構が動く場合は既存の contact.mjs を使い、必要な層だけ足す。
+**材質や動作が主役なら** [材質別の音作り](references/materials.md) から始める。「木箱を叩く」「コインが落ちる」「石を引きずる」なら assets/materials.mjs を使い、同じ動作で近い材質を2つ比較する。物体×接触面の2材質ペア摩擦・Stick-slip・きしみ・転がりには assets/friction.mjs、風・突風・炎・水流・気泡・波・雨などの流体／自然環境音には assets/fluid.mjs を使う。assets/Material-Lab.html で数値を決め、設定JSONと合成コードを残す。機体の着地や複数の機構が動く場合は既存の contact.mjs を使い、必要な層だけ足す。
 
 1. 既存の音声初期化、使用中の Tone.js の版、イベント発火点、設定画面、シーン破棄処理を先に確認する。音のために描画ループやゲーム状態の管理を置換しない。
 2. [音設計シートと実戦チェック](references/production.md) を読み、連打・長時間再生・音の重なりを考慮する。依頼を「何が起きるか・何を知らせるか・最大頻度・同時に鳴るもの・納品形式」に分ける。指定のない音色は舞台と既存音から仮定して明記する。SEだけならBGMを追加しない。物理定数や経験値を使うときは assets/constants.mjs から参照し、MEASURED / THEORETICAL / DERIVED / EMPIRICAL / ARTISTIC の区分を混ぜない。複数層を段階検証するときは assets/pipeline.mjs の9層構造（Excitation〜Mixing）で必要な層だけ有効化する。

@@ -6,6 +6,8 @@ import {synthesizeTransient,transientLayer} from './skills/tonejs-game-audio/ass
 import {residualPresets,synthesizeResidual,residualLayer} from './skills/tonejs-game-audio/assets/residual.mjs'
 import {deriveModes,createModalBody,coupledCollision,modalLayer} from './skills/tonejs-game-audio/assets/modal.mjs'
 import {mechanicalTypes,createMechanicalEngine,synthesizeMechanical,mechanicalLayer} from './skills/tonejs-game-audio/assets/mechanical.mjs'
+import {frictionMotions,pairProperties,synthesizeFriction,frictionLayer} from './skills/tonejs-game-audio/assets/friction.mjs'
+import {fluidTypes,synthesizeFluid,fluidLayer} from './skills/tonejs-game-audio/assets/fluid.mjs'
 import {materialBuffers} from './skills/tonejs-game-audio/assets/material-bank.mjs'
 import {metal,gestures} from './skills/tonejs-game-audio/assets/metal.mjs'
 import {inspectAudio,inspectLegacy,suggest} from './skills/tonejs-game-audio/assets/reference.mjs'
@@ -512,4 +514,41 @@ const mechOut=mechPipe.render({id:'gear-box',durationSec:.3,seed:9,layers:{excit
 assert(mechOut.metrics.peak<=.60001 && mechOut.metrics.seam===0,'mechanical pipeline integration')
 for(const bad of [()=>createMechanicalEngine({mechanism:'laser'}),()=>createMechanicalEngine({rpm:-10}),()=>createMechanicalEngine({teeth:2}),()=>synthesizeMechanical({durationSec:0})]){
  let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid mechanical input')
+}
+
+// v0.13.0 two-material friction (stick-slip) and fluid/aerodynamic synthesis
+const rubberAsphalt=pairProperties('rubber','asphalt')
+const woodWood=pairProperties('wood','wood')
+assert(rubberAsphalt.mu>woodWood.mu && rubberAsphalt.stickiness>0,'canonical material pair properties')
+for(const motion of frictionMotions){
+ const f=synthesizeFriction({object:'steel',surface:'concrete',motion,speed:.7,pressure:.75,durationSec:.3,seed:17})
+ const fm=meterStereo(f)
+ assert(fm.rms>.002 && fm.peak<=.7 && fm.seam===0,'friction motion '+motion)
+}
+const fZero=synthesizeFriction({speed:0,durationSec:.2})
+assert(meterStereo(fZero).peak===0,'zero speed friction silent')
+const fA=synthesizeFriction({object:'wood',surface:'wood',motion:'creak',durationSec:.25,seed:5})
+const fB=synthesizeFriction({object:'wood',surface:'wood',motion:'creak',durationSec:.25,seed:5})
+assert(fA[0].every((v,i)=>v===fB[0][i]),'friction determinism')
+for(const bad of [()=>pairProperties('lava','wood'),()=>synthesizeFriction({motion:'fly'}),()=>synthesizeFriction({pressure:2})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid friction input')
+}
+
+for(const type of fluidTypes){
+ const fl=synthesizeFluid({type,intensity:.75,size:1,durationSec:.35,seed:23})
+ const m=meterStereo(fl)
+ assert(m.rms>.001 && m.peak<=.75 && m.seam===0,'fluid render '+type)
+}
+const dropSmall=synthesizeFluid({type:'droplet',size:.5,durationSec:.25,seed:9})
+const dropLarge=synthesizeFluid({type:'droplet',size:2.0,durationSec:.25,seed:9})
+assert(dropSmall[0].some((v,i)=>v!==dropLarge[0][i]),'droplet size changes Minnaert response')
+const natPipe=createPipeline({excitation:frictionLayer,residual:fluidLayer,mixing:({stereo,params})=>finalizeStereoSe(stereo,params)})
+const natOut=natPipe.render({id:'wet-skid',durationSec:.35,seed:12,layers:{
+ excitation:{object:'rubber',surface:'asphalt',motion:'skid',speed:.8,pressure:.8,gain:.7},
+ residual:{type:'rain',intensity:.6,gain:.45},
+ mixing:{targetPeak:.65,maxRms:.16}
+}})
+assert(natOut.metrics.peak<=.65001 && natOut.metrics.seam===0,'friction+fluid pipeline integration')
+for(const bad of [()=>synthesizeFluid({type:'plasma'}),()=>synthesizeFluid({intensity:2}),()=>synthesizeFluid({durationSec:.01})]){
+ let failed=false; try{bad()}catch(e){failed=e instanceof RangeError}; assert(failed,'reject invalid fluid input')
 }

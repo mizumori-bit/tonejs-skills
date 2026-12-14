@@ -58,3 +58,8 @@ game.se('coin', {x:1,y:0,z:-2}, .8)
 ```
 
 force が0なら発音自体を省く。末尾の .8 は再生時の強さ。発音ごとの再合成は行わない。空間を変更して bank を再作成した場合は登録もやり直す。直接音54%と空間処理済み46%を合わせ、高い響きを残す。既存の最大6声と連打制限を共有する。独自IDの標準間隔は190 ms。低音の多い曲や高い通知のある場面で聞こえ方を確認する。
+
+## 2材質ペア摩擦・Stick-slip・流体音（v0.13.0）
+
+- **物体 × 接触面の摩擦（`assets/friction.mjs`）**：単一材質の `slide` では表現しきれない「鉄×コンクリート」「ゴム×アスファルト」「木×木」のペア差は `synthesizeFriction({ object, surface, motion, speed, pressure, area })` を使う。`motion` は `slide`（引きずり）、`creak`（低速きしみ）、`roll`（転がり）、`skid`（減速スキール）の 4 種。`constants.mjs` の動摩擦係数とリラクゼーション発振による Stick-slip を備える。
+- **流体・自然環境音（`assets/fluid.mjs`）**：`wind / gust / whoosh / jet / vortex / fire / water_flow / droplet / bubbles / waves / rain` の 11 種。単調なフィルタノイズを避けるため、気流は多時間スケール渦変調＋Strouhal 渦鳴り、水・気泡・雨は `constants.mjs` の Minnaert 気泡共振＋上昇ピッチチャープ、炎は低域うねり＋確率的な火の粉パチパチ音を組み合わせている。

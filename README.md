@@ -1,8 +1,13 @@
-# tonejs-skills　v0.12.0
+# tonejs-skills　v0.13.0
 
 Tone.js でゲーム用SEと場面に追従するBGMを制作するエージェント用スキル。動作や擬音から材質音を設計し、立体ステレオ空間と適正ラウドネスで16小節のBGMとSEを仕上げられます。APIキーと録音素材は不要です。
 
 [スキル本体](skills/tonejs-game-audio/SKILL.md) ・ [先行例と出典](RESEARCH.md) ・ [音色選定](skills/tonejs-game-audio/references/palette.md) ・ [実装例](skills/tonejs-game-audio/references/integration.md)
+
+## v0.13.0　2材質ペア摩擦（Stick-slip）と流体・自然環境音
+
+- **高度摩擦・2材質接触**（[friction.mjs](skills/tonejs-game-audio/assets/friction.mjs)）：8 材質から物体×接触面のペアを指定し、4 動作（`slide` / `creak` / `roll` / `skid`）を合成。Stick-slip リラクゼーション発振、表面粗さ、接触圧力、転がりの微小跳ね返りを再現します。
+- **流体・自然環境音**（[fluid.mjs](skills/tonejs-game-audio/assets/fluid.mjs)）：11 種（`wind` / `gust` / `whoosh` / `jet` / `vortex` / `fire` / `water_flow` / `droplet` / `bubbles` / `waves` / `rain`）。多時間スケール渦変調、Strouhal 渦鳴り、Minnaert 気泡共振＋上昇ピッチチャープ、確率的な火の粉パチパチ音・雨粒を備えます。
 
 ## v0.12.0　機械音・回転体・駆動系の連続合成
 

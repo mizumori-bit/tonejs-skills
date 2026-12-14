@@ -13,6 +13,8 @@ import { transientLayer } from './skills/tonejs-game-audio/assets/transient.mjs'
 import { modalLayer } from './skills/tonejs-game-audio/assets/modal.mjs'
 import { residualLayer } from './skills/tonejs-game-audio/assets/residual.mjs'
 import { synthesizeMechanical } from './skills/tonejs-game-audio/assets/mechanical.mjs'
+import { synthesizeFriction } from './skills/tonejs-game-audio/assets/friction.mjs'
+import { synthesizeFluid } from './skills/tonejs-game-audio/assets/fluid.mjs'
 
 const assetsDir = new URL('./skills/tonejs-game-audio/assets/', import.meta.url)
 const files = readdirSync(assetsDir).filter(f => f.endsWith('.mjs')).sort()
@@ -49,7 +51,9 @@ const presets = [
   { name: 'v012:servo_spinup', recipe: { mechanism: 'servo', rpm: 1800, load: .72, torque: .65, durationSec: 1.2 }, run: () => synthesizeMechanical({
     mechanism: 'servo', rpm: 400, load: .55, torque: .65, size: 1.1, mass: 35, damping: .3, clearance: .14, wear: .18, durationSec: 1.2,
     curve: (_t, u) => ({ rpm: 400 + 2600 * Math.sin(Math.PI * u), acceleration: Math.cos(Math.PI * u) })
-  })}
+  })},
+  { name: 'v013:rubber_skid', recipe: { object: 'rubber', surface: 'asphalt', motion: 'skid', speed: .85, pressure: .8, durationSec: 1.1 }, run: () => synthesizeFriction({ object: 'rubber', surface: 'asphalt', motion: 'skid', speed: .85, pressure: .8, durationSec: 1.1, seed: 17 }) },
+  { name: 'v013:water_stream', recipe: { type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5 }, run: () => synthesizeFluid({ type: 'water_flow', intensity: .72, size: 1.0, durationSec: 1.5, seed: 23 }) }
 ]
 
 const benchRows = []
@@ -85,7 +89,7 @@ for (const p of presets) {
   })
 }
 
-console.log('=== tonejs-skills v0.12.0 Footprint & Generation Benchmark ===\n')
+console.log('=== tonejs-skills v0.13.0 Footprint & Generation Benchmark ===\n')
 console.log(`Core DSP modules (${files.length - 1} files, excl. palette.mjs): ${(coreRaw / 1024).toFixed(1)} KB raw / ${(coreGz / 1024).toFixed(1)} KB gzip`)
 console.log(`Optional palette.mjs (303 CC0 presets)           : ${(catalogRaw / 1024).toFixed(1)} KB raw / ${(catalogGz / 1024).toFixed(1)} KB gzip`)
 console.log('\n--- Per-Preset Synthesis Metrics ---')
